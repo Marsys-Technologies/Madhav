@@ -637,10 +637,9 @@ class TestForensicDerivedConsistency:
 
     def test_karakamsa_sign_matches_ak_d9(self, all_rows):
         """Karakamsa sign must be D9 sign of Atmakaraka (Moon)."""
-        w = _import_writer()
-        # Moon at 321° → D9 sign
-        d9_sign = w._d9_sign(_TEST_MOON_LONG)
-        km_rows = _get_rows_for_category(all_rows, "karakamsa_position")
+        # Moon at 321° = Aquarius 21° → 7th navamsa; Aquarius (fixed) counts from its 9th sign
+        # (Libra) → 7th from Libra = Aries. Worked by hand, never taken from the writer under test.
+        d9_sign = "Aries"
         sign_row = _get_row(all_rows, "karakamsa_position", "KARAKAMSA", "sign")
         assert sign_row is not None, "No karakamsa KARAKAMSA.sign row"
         assert sign_row["fact_value_text"] == d9_sign, (
