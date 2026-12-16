@@ -48,6 +48,7 @@ import { applyDeprecatedToolGate } from './lib/deprecated_tool_gate.js'
 // exclusion-by-name list (other builders' territory + PV-locked files) and why a monkeypatch
 // (same pattern as the two gates above) rather than ~150 individual call-site edits.
 import { applyStrictSchemaGate, type StrictSchemaGateServer } from './lib/strict_tool_schema_gate.js'
+import { applyTextFallback, wantsFullText, type TextFallbackServer } from './lib/text_fallback.js'
 // R5 W0a punch-list (#8, 401 headers): every 401 this server returns for a
 // client-facing Bearer/OAuth auth failure must carry a WWW-Authenticate
 // challenge per RFC 6750 §3 (bare 401s with no challenge header are non-
@@ -405,7 +406,6 @@ app.post('/mcp', async (req: Request, res: Response) => {
 
   // Pass effectiveFamily + responseFormat to tools that accept them.
   // Currently stored as request-scoped constants for tool callbacks.
-  void effectiveFamily
   void responseFormat
 
   const server = new McpServer({
@@ -414,6 +414,13 @@ app.post('/mcp', async (req: Request, res: Response) => {
   })
 
   const servedCatalog = createRequestServedCatalogReader(server)
+
+  // Clients that show their model only `content` text (Gemini via Antigravity) get the full
+  // payload there instead of the "see structuredContent" pointer. Before the strict gate, which
+  // binds the registration methods this patches. See lib/text_fallback.ts.
+  if (wantsFullText(req.headers['x-mcp-text-fallback'], effectiveFamily)) {
+    applyTextFallback(server as unknown as TextFallbackServer)
+  }
 
   // ŚODHANA T4 (MC-024): applied FIRST, before every other gate/registration, so an
   // unknown/misspelled param on ANY tool call (including prashna_ask/prashna_status/
