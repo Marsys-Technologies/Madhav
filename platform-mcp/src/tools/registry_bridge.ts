@@ -3163,8 +3163,10 @@ export function registerRegistryBridgeTools(server: McpServer, principal: Princi
       ))
     }
 
-    const upstreamErrorCode = typeof normalized['code'] === 'string' ? normalized['code'] : undefined
-    const upstreamError = typeof normalized['error'] === 'string' ? normalized['error'] : undefined
+    const rawCode = typeof normalized['code'] === 'string' ? normalized['code'] : undefined
+    const KNOWN_UPSTREAM_REFUSAL_CODES = new Set(['no_served_generation', 'served_generation_resolution_failed'])
+    const upstreamErrorCode = rawCode && KNOWN_UPSTREAM_REFUSAL_CODES.has(rawCode) ? rawCode : undefined
+    const upstreamError = upstreamErrorCode && typeof normalized['error'] === 'string' ? normalized['error'] : undefined
     const upstreamUnresolved = Array.isArray(normalized['unresolved_assets'])
       ? normalized['unresolved_assets'] as Array<{ asset_id?: string; reason?: string }>
       : undefined
@@ -3180,7 +3182,7 @@ export function registerRegistryBridgeTools(server: McpServer, principal: Princi
         `no_served_generation: assessment refused unfenced reads` +
         (assetSummary ? `; unresolved assets: ${assetSummary}` : '') +
         (upstreamWithheld?.length ? `; withheld builds: ${upstreamWithheld.length}` : '')
-      disclosureFlags.push(flagText)
+      disclosureFlags.push('served_generation_unresolved_assets')
       flags.push(judgmentFlag('served_generation_unresolved_assets', flagText, 'warning'))
     }
 

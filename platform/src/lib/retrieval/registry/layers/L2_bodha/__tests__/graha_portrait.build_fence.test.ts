@@ -127,6 +127,25 @@ describe('graha_portrait without a valid served generation', () => {
     expect(JSON.stringify(content)).not.toMatch(/db unreachable|asset_provenance_receipts/)
     expect(console.error).toHaveBeenCalledWith('[graha_portrait] served-generation resolution failed', expect.any(Error))
   })
+
+  it('includes unresolved_assets and withheld_builds in generation_fence on no_served_generation', async () => {
+    mockResolve.mockResolvedValue({
+      served_build_ids: [],
+      assets: {
+        bo_samvada: { asset_id: 'bo_samvada', state: 'unresolved', reason: 'receipt_not_proven', partitions: [] },
+      },
+      withheld_builds: [
+        { build_id: SERVED, unresolved_asset_ids: ['bo_samvada'], resolved_asset_ids: ['ga_structural'] },
+      ],
+    })
+    const { content } = await run({ include: ['position'] })
+    expect(content['generation_fence']).toMatchObject({
+      fenced: false,
+      code: 'no_served_generation',
+      unresolved_assets: [{ asset_id: 'bo_samvada', reason: 'receipt_not_proven' }],
+      withheld_builds: [{ build_id: SERVED, unresolved_asset_ids: ['bo_samvada'], resolved_asset_ids: ['ga_structural'] }],
+    })
+  })
 })
 
 describe('graha_portrait section failures (generation resolved)', () => {

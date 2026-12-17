@@ -84,4 +84,31 @@ describe('assess_* refusal disclosure on no_served_generation', () => {
       resolved_asset_ids: ['ga_positions', 'ga_strength'],
     }])
   })
+
+  it('protects served_generation_unresolved_assets by flag code under tight kernel trim and omits arbitrary error strings', async () => {
+    mockCallCapability.mockImplementation(async (uri: string) => {
+      if (uri === 'marsys://tool/L-DOMAIN/assess_career') {
+        return {
+          is_error: true,
+          content: {
+            error: 'sensitive db error string',
+            code: 'unexpected_error_code',
+            chart_id: CHART_ID,
+          },
+        }
+      }
+      return { is_error: false, content: {} }
+    })
+    const { server, handlers } = makeCapturingServer()
+    registerRegistryBridgeTools(server, PRINCIPAL)
+    const assessCareer = handlers.get('assess_career')!
+    const result = await assessCareer({ chart_id: CHART_ID })
+    const payload = result.structuredContent?.object as Record<string, unknown>
+    const kernel = payload['kernel'] as Record<string, unknown>
+    const grounding = payload['grounding'] as Record<string, unknown>
+    expect(kernel['upstream_error_code']).toBeUndefined()
+    expect(kernel['upstream_error']).toBeUndefined()
+    expect(grounding['upstream_error']).toBeUndefined()
+    expect(JSON.stringify(payload)).not.toContain('sensitive db error string')
+  })
 })
