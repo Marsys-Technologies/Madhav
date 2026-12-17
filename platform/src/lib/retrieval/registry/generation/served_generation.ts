@@ -96,6 +96,10 @@ export interface ChartServedGeneration {
    * cannot admit the resolved asset's rows without also admitting the unresolved asset's.
    */
   readonly served_build_ids: readonly string[]
+  /** Table-scoped served builds: per target table, every resolved build not tainted on that table. */
+  readonly served_build_ids_by_table?: Readonly<Record<string, readonly string[]>>
+  /** Per-build tainted tables (when table metadata is present on receipts). */
+  readonly withheld_tables_by_build?: Readonly<Record<string, readonly string[]>>
   /** Builds withheld from `served_build_ids`, with the unresolved and resolved assets sharing them. */
   readonly withheld_builds: readonly {
     readonly build_id: string
@@ -291,6 +295,10 @@ const RESOLVER_SQL = `
          freshness.freshness_state,
          receipt.output_digest_spec_sha256,
          receipt.observed_at::text AS observed_at,
+         asset_reg.target_table AS registry_target_table,
+         asset_reg.clear_tables AS registry_clear_tables,
+         asset_reg.storage_type AS registry_storage_type,
+         asset_reg.depends_on AS registry_depends_on,
          ${servedReceiptColumnsSql(ALIASES)}
     FROM asset_provenance_receipts receipt
     LEFT JOIN asset_freshness freshness
@@ -298,6 +306,8 @@ const RESOLVER_SQL = `
      AND freshness.scope_key = receipt.scope_key
      AND freshness.partition_key = receipt.partition_key
      AND freshness.receipt_version = receipt.receipt_version
+    LEFT JOIN asset_registry asset_reg
+      ON asset_reg.asset_id = receipt.asset_id
     ${servedReceiptJoinsSql(ALIASES)}
    WHERE receipt.chart_id = $1::uuid
      AND ($2::text[] IS NULL OR receipt.asset_id = ANY($2::text[]))
@@ -323,7 +333,7 @@ export function servedFailedCowriterAttemptsSql(chartParam: string): string {
             WHERE served_outcome.asset_id = ${attempt}.asset_id
               AND served_outcome.chart_id = ${chartParam}
               AND served_outcome.state IN (${states})))`
-  return `(SELECT COALESCE(jsonb_agg(jsonb_build_object('asset_id', failed_attempt.asset_id, 'run_id', failed_attempt.run_id::text)
+  return `(SELECT COALESCE(jsonb_agg(jsonb_build_object('asset_id', failed_attempt.asset_id, 'run_id', failed_attempt.run_id::text, 'target_table', (SELECT ar_fc.target_table FROM asset_registry ar_fc WHERE ar_fc.asset_id = failed_attempt.asset_id))
                                     ORDER BY failed_attempt.asset_id, failed_attempt.run_id), '[]'::jsonb)
     FROM build_run_assets failed_attempt
     JOIN build_runs failed_run ON failed_run.id = failed_attempt.run_id
@@ -357,8 +367,18 @@ export function servedFailedCowriterAttemptsSql(chartParam: string): string {
               AND ${finished('later')}))`
 }
 
+export interface FailedCowriterAttempt {
+  readonly asset_id: string
+  readonly run_id: string
+  readonly target_table: string | null
+}
+
 export interface ResolverRow extends ServedPartitionReceipt {
   readonly asset_id: string
+  readonly registry_target_table: string | null
+  readonly registry_clear_tables: readonly string[]
+  readonly registry_storage_type: string | null
+  readonly registry_depends_on: readonly string[]
   readonly receipt_asset_present: boolean
   /** The receipt asset's own build_run_assets.state (null when absent or not selected). */
   readonly receipt_asset_state: string | null
@@ -367,25 +387,83 @@ export interface ResolverRow extends ServedPartitionReceipt {
   /** The run that wrote the asset's rows was held back (asset.noop_completion_rejected). */
   readonly writer_held_back: boolean
   /** Chart-wide failed shared-table attempts (same value on every row of one statement). */
-  readonly failed_cowriter_attempts: readonly { asset_id: string; run_id: string }[]
+  readonly failed_cowriter_attempts: readonly FailedCowriterAttempt[]
 }
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
 }
 
-function failedAttempts(value: unknown): { asset_id: string; run_id: string }[] {
+function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((item): item is string => typeof item === 'string' && item.length > 0)
+}
+
+function failedAttempts(value: unknown): FailedCowriterAttempt[] {
   const parsed = typeof value === 'string' ? (() => { try { return JSON.parse(value) as unknown } catch { return [] } })() : value
   if (!Array.isArray(parsed)) return []
   return parsed
     .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
     .filter((item) => typeof item['asset_id'] === 'string' && typeof item['run_id'] === 'string')
-    .map((item) => ({ asset_id: String(item['asset_id']), run_id: String(item['run_id']) }))
+    .map((item) => ({
+      asset_id: String(item['asset_id']),
+      run_id: String(item['run_id']),
+      target_table: text(item['target_table']),
+    }))
+}
+
+/**
+ * Multi-table writers beyond `asset_registry.target_table` (mirrored from `cockpit/assetClearSpec.ts`
+ * so table-scoped taint never misses a secondary table written by an unresolved asset).
+ */
+const ASSET_EXTRA_TABLES: Readonly<Record<string, readonly string[]>> = {
+  ga_condition: ['ga_condition_composite', 'chart_facts'],
+  bo_karanajala: ['bodha_contradictions', 'bodha_cgm_edges'],
+  bo_sangati: ['bodha_convergence', 'bodha_cdlm_cells', 'bodha_triangulation'],
+  bo_upaya: [
+    'bodha_rm_resonances',
+    'bodha_rm_remedy_prescriptions',
+    'bodha_rm_chart_summary',
+    'bodha_rm_dosha_remedy_bundles',
+    'bodha_rm_dasha_windowed_prescriptions',
+    'bodha_rm_pattern_remedies',
+  ],
+  bo_cdlm_summary: ['bodha_cdlm_chart_summary', 'bodha_cdlm_domain_rollups', 'bodha_cdlm_pattern_clusters'],
+  bo_cgm_motifs: ['bodha_cgm_motifs', 'bodha_cgm_sub_graphs', 'bodha_cgm_chart_topology_summary'],
+  bo_anveshana: ['bodha_anomalies', 'bodha_discoveries'],
+  mi_pramana: ['mimamsa_reliability', 'mimamsa_calibration'],
+  mi_pariksha: ['mimamsa_attribution', 'mimamsa_discoveries', 'mimamsa_qa_eval'],
+  mi_darshana: ['mimamsa_insight_embeddings', 'mimamsa_insight_units'],
+  mi_adhilepa: [
+    'mimamsa_load_bearing',
+    'mimamsa_convergence_adjustment',
+    'mimamsa_anchor_adjustment',
+    'mimamsa_signal_adjustment',
+    'mimamsa_fact_adjustment',
+  ],
+  ph_rectification: ['phala_rectification_best', 'phala_rectification'],
+  bg_prashna_rules: [
+    'bg_prashna_lagna_methods',
+    'bg_prashna_tajik_yogas',
+    'bg_prashna_significators',
+    'bg_prashna_fructification_rules',
+    'bg_prashna_special_techniques',
+  ],
+}
+
+function assetTargetTables(assetId: string, primaryTable: string | null, clearTables: readonly string[]): string[] {
+  const extra = ASSET_EXTRA_TABLES[assetId] ?? []
+  const all = [...(primaryTable ? [primaryTable] : []), ...clearTables, ...extra]
+  return [...new Set(all)].sort()
 }
 
 function toRow(raw: Record<string, unknown>): ResolverRow {
   return {
     asset_id: String(raw['asset_id']),
+    registry_target_table: text(raw['registry_target_table']),
+    registry_clear_tables: stringList(raw['registry_clear_tables']),
+    registry_storage_type: text(raw['registry_storage_type']),
+    registry_depends_on: stringList(raw['registry_depends_on']),
     partition_key: String(raw['partition_key']),
     receipt_version: String(raw['receipt_version']),
     receipt_build_id: text(raw['receipt_build_id']),
@@ -504,29 +582,107 @@ export function chartServedGenerationFromRows(
   const assets: Record<string, AssetGeneration> = {}
   for (const assetId of [...byAsset.keys()].sort()) assets[assetId] = classifyAssetGeneration(assetId, byAsset.get(assetId)!)
   const resolved = Object.values(assets).filter((asset): asset is ResolvedAssetGeneration => asset.state === 'resolved')
-  // A run whose rows an unresolved asset may still hold (its last known rows build, or its
-  // writer when a later attempt invalidated those rows) taints that run for shared tables.
-  const taint = new Map<string, Set<string>>()
+  // A run whose rows an unresolved asset may still hold taints ONLY the target tables that
+  // asset writes (plus any dependent view/derived assets), or the whole run when its target
+  // table is unknown (fail closed).
+  const assetMeta = new Map<string, { tables: string[]; storageType: string | null; dependsOn: string[] }>()
+  for (const row of rows) {
+    const prev = assetMeta.get(row.asset_id)
+    const tables = assetTargetTables(row.asset_id, row.registry_target_table, row.registry_clear_tables)
+    const mergedTables = prev ? [...new Set([...prev.tables, ...tables])].sort() : tables
+    const mergedDeps = prev ? [...new Set([...prev.dependsOn, ...row.registry_depends_on])].sort() : [...row.registry_depends_on]
+    assetMeta.set(row.asset_id, {
+      tables: mergedTables,
+      storageType: row.registry_storage_type ?? prev?.storageType ?? null,
+      dependsOn: mergedDeps,
+    })
+  }
+
+  const globalTaint = new Map<string, Set<string>>()
+  const taintByTable = new Map<string, Map<string, Set<string>>>()
+  const allTaint = new Map<string, Set<string>>()
+  const taintedTablesByBuild = new Map<string, Set<string>>()
+
+  const addGlobalTaint = (build: string, assetId: string) => {
+    globalTaint.set(build, new Set([...(globalTaint.get(build) ?? []), assetId]))
+    allTaint.set(build, new Set([...(allTaint.get(build) ?? []), assetId]))
+    taintedTablesByBuild.set(build, new Set([...(taintedTablesByBuild.get(build) ?? []), '*']))
+  }
+  const addTableTaint = (table: string, build: string, assetId: string) => {
+    let byBuild = taintByTable.get(table)
+    if (!byBuild) {
+      byBuild = new Map()
+      taintByTable.set(table, byBuild)
+    }
+    byBuild.set(build, new Set([...(byBuild.get(build) ?? []), assetId]))
+    allTaint.set(build, new Set([...(allTaint.get(build) ?? []), assetId]))
+    taintedTablesByBuild.set(build, new Set([...(taintedTablesByBuild.get(build) ?? []), table]))
+  }
+
+  const unresolvedIds = new Set<string>()
   for (const asset of Object.values(assets)) {
     if (asset.state !== 'unresolved') continue
+    unresolvedIds.add(asset.asset_id)
+    const meta = assetMeta.get(asset.asset_id)
+    const tables = meta?.tables ?? []
     for (const partition of asset.partitions) {
       const build = partition.rows_build_id ?? partition.writer_run_id
-      if (build) taint.set(build, new Set([...(taint.get(build) ?? []), asset.asset_id]))
+      if (!build) continue
+      if (tables.length === 0) addGlobalTaint(build, asset.asset_id)
+      else for (const table of tables) addTableTaint(table, build, asset.asset_id)
     }
   }
-  // A co-writer that failed or was held back in a failed run (per-asset serving, N-208) may have left
-  // partial rows under that run's id in a shared table. Receipt presence is not the gate: a first-ever
-  // build that errored holds no chart receipt at all (see servedFailedCowriterAttemptsSql).
-  for (const attempt of rows.flatMap((row) => row.failed_cowriter_attempts)) {
-    taint.set(attempt.run_id, new Set([...(taint.get(attempt.run_id) ?? []), attempt.asset_id]))
+  // Propagate dependency taint into views and derived assets whose declared dependencies are unresolved.
+  for (const asset of Object.values(assets)) {
+    const meta = assetMeta.get(asset.asset_id)
+    if (!meta || meta.tables.length === 0) continue
+    const badDeps = meta.dependsOn.filter((dep) => unresolvedIds.has(dep))
+    if (badDeps.length === 0) continue
+    for (const partition of asset.partitions) {
+      const build = partition.rows_build_id ?? partition.writer_run_id
+      if (!build) continue
+      for (const table of meta.tables) {
+        for (const dep of badDeps) addTableTaint(table, build, dep)
+      }
+    }
   }
+  // Failed co-writer attempts: scope to the co-writer's target tables when known; whole run otherwise.
+  for (const attempt of rows.flatMap((row) => row.failed_cowriter_attempts)) {
+    const meta = assetMeta.get(attempt.asset_id)
+    const tables = assetTargetTables(attempt.asset_id, attempt.target_table ?? meta?.tables[0] ?? null, [])
+    if (tables.length === 0) addGlobalTaint(attempt.run_id, attempt.asset_id)
+    else for (const table of tables) addTableTaint(table, attempt.run_id, attempt.asset_id)
+  }
+
+  const servedByTable = new Map<string, Set<string>>()
+  for (const asset of resolved) {
+    const tables = assetMeta.get(asset.asset_id)?.tables ?? []
+    if (globalTaint.has(asset.rows_build_id)) continue
+    for (const table of tables) {
+      if (taintByTable.get(table)?.has(asset.rows_build_id)) continue
+      if (!servedByTable.has(table)) servedByTable.set(table, new Set())
+      servedByTable.get(table)!.add(asset.rows_build_id)
+    }
+  }
+  const served_build_ids_by_table: Record<string, readonly string[]> = Object.fromEntries(
+    [...servedByTable.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([table, builds]) => [table, [...builds].sort()]),
+  )
+  const hasTableMetadata = [...assetMeta.values()].some((meta) => meta.tables.length > 0)
+  const withheld_tables_by_build: Record<string, readonly string[]> = Object.fromEntries(
+    [...taintedTablesByBuild.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([build, tables]) => [build, [...tables].sort()]),
+  )
+
   const served_build_ids = [...new Set(resolved.map((asset) => asset.rows_build_id))]
-    .filter((build) => !taint.has(build))
+    .filter((build) => !allTaint.has(build))
     .sort()
-  const withheld_builds = [...taint.keys()].sort()
+  const withheld_builds = [...allTaint.keys()].sort()
     .map((build_id) => ({
       build_id,
-      unresolved_asset_ids: [...taint.get(build_id)!].sort(),
+      unresolved_asset_ids: [...allTaint.get(build_id)!].sort(),
       resolved_asset_ids: resolved.filter((asset) => asset.rows_build_id === build_id).map((asset) => asset.asset_id).sort(),
     }))
     .filter((entry) => entry.resolved_asset_ids.length > 0)
@@ -543,7 +699,42 @@ export function chartServedGenerationFromRows(
         }
       : { asset_id: asset.asset_id, unresolved: asset.reason }),
   })
-  return { chart_id: chartId, source: 'per_asset_receipts', generation_hash, assets, served_build_ids, withheld_builds }
+  return {
+    chart_id: chartId,
+    source: 'per_asset_receipts',
+    generation_hash,
+    assets,
+    served_build_ids,
+    ...(hasTableMetadata ? { served_build_ids_by_table, withheld_tables_by_build } : {}),
+    withheld_builds,
+  }
+}
+
+/**
+ * Return the served build set safe for reading ALL of `tables`. A build is admitted only if
+ * at least one resolved asset writes one of `tables` and NONE of `tables` is tainted for that
+ * build. Falls back to `generation.served_build_ids` when table metadata is absent (test mocks).
+ */
+export function servedBuildIdsForTables(
+  generation: Pick<ChartServedGeneration, 'served_build_ids' | 'served_build_ids_by_table' | 'withheld_tables_by_build'>,
+  tables: readonly string[],
+): readonly string[] {
+  if (!generation.served_build_ids_by_table) return generation.served_build_ids
+  const requested = [...new Set(tables)]
+  if (requested.length === 0) return generation.served_build_ids
+  const taintedForRequested = new Set<string>()
+  for (const [buildId, tainted] of Object.entries(generation.withheld_tables_by_build ?? {})) {
+    if (tainted.includes('*') || tainted.some((t) => requested.includes(t))) {
+      taintedForRequested.add(buildId)
+    }
+  }
+  const builds = new Set<string>()
+  for (const table of requested) {
+    for (const build of generation.served_build_ids_by_table[table] ?? []) {
+      if (!taintedForRequested.has(build)) builds.add(build)
+    }
+  }
+  return [...builds].sort()
 }
 
 /**

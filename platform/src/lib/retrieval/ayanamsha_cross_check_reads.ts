@@ -24,7 +24,7 @@
  * always-on call sites pass; `full` is passed when the caller asked for `include_cross_check:true`.
  */
 import { query } from '@/lib/db/client'
-import { resolveChartServedGeneration, resolvedRowsBuildId } from './registry/generation/served_generation'
+import { resolveChartServedGeneration, resolvedRowsBuildId, servedBuildIdsForTables } from './registry/generation/served_generation'
 import { AYANAMSHA_SERVE_ORDER } from './registry/constants'
 import { GRAHA_CODE_TO_NAME } from '@/lib/brahmagyan/grahaIdentity'
 import {
@@ -213,7 +213,8 @@ export async function fetchChartIdentityCrossCheck(
   let dashaBuildId: string | null = null
   try {
     const generation = await resolveChartServedGeneration(chartId, null)
-    if (generation.served_build_ids.length > 0) positionBuildIds = generation.served_build_ids
+    const chartFactBuilds = servedBuildIdsForTables(generation, ['chart_facts'])
+    if (chartFactBuilds.length > 0) positionBuildIds = chartFactBuilds
     dashaBuildId = resolvedRowsBuildId(generation, 'ga_dashas')
   } catch (err) {
     console.error('[ayanamsha_cross_check] served-generation resolution failed for the identity block (nothing is read unfenced):', err)
@@ -284,7 +285,8 @@ export async function fetchPositionsCrossCheck(
     if (buildIds === null) {
       try {
         const generation = await resolveChartServedGeneration(chartId, null)
-        if (generation.served_build_ids.length > 0) buildIds = generation.served_build_ids
+        const chartFactBuilds = servedBuildIdsForTables(generation, ['chart_facts'])
+        if (chartFactBuilds.length > 0) buildIds = chartFactBuilds
       } catch (err) {
         console.error('[ayanamsha_cross_check] served-generation resolution failed for the positions cross-check (nothing is read unfenced):', err)
       }

@@ -63,6 +63,7 @@ import {
   resolvedBuildFenceIds,
   ExplicitEmptyBuildFenceError,
   resolveChartServedGeneration,
+  servedBuildIdsForTables,
   servedGenerationIdentity,
   type BuildFence,
   type ChartServedGeneration,
@@ -727,7 +728,16 @@ async function runAssessDomain(
   const unresolvedAssets = Object.values(generation.assets)
     .filter((asset): asset is UnresolvedAssetGeneration => asset.state === 'unresolved')
     .map((asset) => ({ asset_id: asset.asset_id, reason: asset.reason }))
-  if (!servedGenerationIdentity(generation)) {
+  const build_ids = servedBuildIdsForTables(generation, [
+    'chart_facts',
+    'bodha_msr_signals',
+    'bodha_contradictions',
+    'bodha_cdlm_cells',
+    'bodha_question_lenses',
+    'chart_dashas',
+    'chart_divisionals',
+  ])
+  if (!build_ids.length) {
     return {
       content: {
         error: `assess_${requested_domain_key}: no chart receipt resolves to a served generation; refusing unfenced fact reads.`,
@@ -738,7 +748,6 @@ async function runAssessDomain(
       is_error: true,
     }
   }
-  const build_ids = generation.served_build_ids
   const generation_provenance = {
     source: generation.source,
     selection: 'per_asset_served_generation',

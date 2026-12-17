@@ -170,7 +170,7 @@ export const queryPlanetCapability: CapabilityDescriptor = {
       // Packet A: resolve the served generation once. Without one, nothing generation-sensitive is
       // read at all — no fallback to the chart's current rows — and the response is the base output
       // (the request-derived identity) plus a machine-readable list of what was withheld and why.
-      const fence = await resolveCompositeFence(chartId, 'query_planet')
+      const fence = await resolveCompositeFence(chartId, 'query_planet', ['chart_facts', 'ga_yoga_firings'])
       const { withhold } = splitByGenerationClass(QUERY_PLANET_COMPONENTS, Object.keys(QUERY_PLANET_COMPONENTS), fence.fenced)
       if (!fence.fenced) {
         return {

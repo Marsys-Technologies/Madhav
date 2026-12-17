@@ -6,6 +6,7 @@ import { resolveAyanamshaArg, STORED_AYANAMSHA_IDS } from '@/lib/retrieval/chart
 import {
   resolveChartServedGeneration,
   resolvedRowsBuildId,
+  servedBuildIdsForTables,
 } from '@/lib/retrieval/registry/generation/served_generation'
 import type { NativeContext } from './sidecar_mapper'
 
@@ -89,9 +90,10 @@ export async function resolveNativeContext({
       const generation = await resolveChartServedGeneration(chart.id, null, (sql, params) => db.query(sql, params))
       const panchangaBuild = resolvedRowsBuildId(generation, 'ga_panchanga')
       const positionsBuild = resolvedRowsBuildId(generation, 'ga_positions')
+      const chartFactBuilds = servedBuildIdsForTables(generation, ['chart_facts'])
       if (!panchangaBuild || !positionsBuild
-        || !generation.served_build_ids.includes(panchangaBuild)
-        || !generation.served_build_ids.includes(positionsBuild)) return UNAVAILABLE
+        || !chartFactBuilds.includes(panchangaBuild)
+        || !chartFactBuilds.includes(positionsBuild)) return UNAVAILABLE
 
       const { rows } = await db.query<FactRow>(
         `SELECT chart_id, ayanamsha_id, build_id, fact_id, fact_category, fact_subject,

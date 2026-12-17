@@ -37,7 +37,7 @@ import { fetchIdentityCrossCheck } from '../../../ayanamsha_cross_check_reads'
 import { } from '../../constants'
 import { DASHA_SCUS } from '../../knowledge/editorial'
 import { loadInquiryLifecycleSigningKeyRing, type InquiryLifecycleSigningKeyRing } from '@/lib/vidhi/inquiry/lifecycle_token'
-import { resolveChartServedGeneration, servedReceiptRunAdmitsSql, servedRowsBuildIdSql } from '../../generation/served_generation'
+import { resolveChartServedGeneration, servedBuildIdsForTables, servedReceiptRunAdmitsSql, servedRowsBuildIdSql } from '../../generation/served_generation'
 
 // The 7 dasha systems actually written to chart_dashas.system_id (verified live, both charts:
 // native 482012f1 + Abhinandan 1c826d5a). NOTE: this replaces a stale doc claim (Narayana/Shoola
@@ -899,7 +899,7 @@ export const getDashasCapability: CapabilityDescriptor = {
           const subs = [...new Set([...pairs.values()].map(p => p.subj))]
           // Dignity and shadbala facts are written by ga_vargas/ga_strength, not ga_dashas, so
           // they are fenced by the chart's served build set — never by the dasha rows' run.
-          const servedBuildIds = (await resolveChartServedGeneration(chartId, null)).served_build_ids
+          const servedBuildIds = servedBuildIdsForTables(await resolveChartServedGeneration(chartId, null), ['chart_facts'])
           if (servedBuildIds.length === 0) {
             // Explicit-empty fence, not absence of dignity/shadbala data: binding
             // `build_id = ANY($5::uuid[])` to `[]` would match zero rows and look exactly

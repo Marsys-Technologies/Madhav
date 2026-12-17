@@ -59,7 +59,7 @@ import { query } from '@/lib/db/client'
 import type { DrillPointer, JudgmentFlagEntry } from '../../envelope'
 import { judgmentFlag, judgmentFlagsInclude } from '../../envelope'
 import { grahaCodeOf } from '@/lib/brahmagyan/grahaIdentity'
-import { resolvedBuildFenceIds, ExplicitEmptyBuildFenceError, resolveChartServedGeneration, servedGenerationIdentity, type BuildFence } from '../generation/served_generation'
+import { resolvedBuildFenceIds, ExplicitEmptyBuildFenceError, resolveChartServedGeneration, servedBuildIdsForTables, servedGenerationIdentity, type BuildFence } from '../generation/served_generation'
 
 // ── Classical dignity weighting for the CONFIRMATION stage (design §28.1's own weighting
 // discipline — deterministic, never an LLM judgment, never a fabricated probability;
@@ -225,7 +225,14 @@ export const pactQueryCapability: CapabilityDescriptor = {
     let buildIds: readonly string[] | null
     try {
       const generation = await resolveChartServedGeneration(chart_id, null)
-      if (!servedGenerationIdentity(generation)) {
+      buildIds = servedBuildIdsForTables(generation, [
+        'chart_facts',
+        'bodha_msr_signals',
+        'bodha_mechanisms',
+        'bodha_pratijna',
+        'chart_dashas',
+      ])
+      if (!buildIds.length) {
         return {
           content: {
             error: 'pact_query: no chart receipt resolves to a served generation; refusing unfenced fact reads.',
@@ -234,7 +241,6 @@ export const pactQueryCapability: CapabilityDescriptor = {
           is_error: true,
         }
       }
-      buildIds = generation.served_build_ids
     } catch (error) {
       console.error('[pact_query] served-generation resolution failed', error)
       return {
