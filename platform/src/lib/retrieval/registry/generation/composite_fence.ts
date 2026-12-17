@@ -8,7 +8,7 @@
  * components, names each one in a machine-readable `components_unavailable` list, and still returns
  * everything that does not depend on a generation. One schema, defined here, serves both tools.
  */
-import { resolveChartServedGeneration, servedGenerationIdentity } from './served_generation'
+import { resolveChartServedGeneration, servedBuildIdsForTables, servedGenerationIdentity } from './served_generation'
 
 /** Why a generation-sensitive component was withheld. Stable, machine-readable. */
 export type UnavailableComponentCode = 'served_generation_unresolved' | 'no_served_generation'
@@ -65,11 +65,18 @@ export function isChartUuid(value: unknown): value is string {
 }
 
 /** Resolve the chart's served generation. Never throws; a failure is logged server-side only. */
-export async function resolveCompositeFence(chartId: string, toolName: string): Promise<CompositeFence> {
+export async function resolveCompositeFence(
+  chartId: string,
+  toolName: string,
+  requiredTables?: readonly string[],
+): Promise<CompositeFence> {
   try {
     const generation = await resolveChartServedGeneration(chartId, null)
-    if (servedGenerationIdentity(generation) && generation.served_build_ids.length > 0) {
-      return { fenced: true, build_ids: generation.served_build_ids }
+    const buildIds = requiredTables?.length
+      ? servedBuildIdsForTables(generation, requiredTables)
+      : generation.served_build_ids
+    if (buildIds.length > 0 && (requiredTables?.length || servedGenerationIdentity(generation))) {
+      return { fenced: true, build_ids: buildIds }
     }
     return { fenced: false, code: 'no_served_generation' }
   } catch (error) {

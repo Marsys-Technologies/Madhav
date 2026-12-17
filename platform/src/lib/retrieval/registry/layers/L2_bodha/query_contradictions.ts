@@ -12,7 +12,7 @@
 import type { CapabilityDescriptor } from '../../types'
 import { query } from '@/lib/db/client'
 import { sourceQueryAvailabilityRequirement } from '../../knowledge/source_query_availability'
-import { resolveChartServedGeneration, servedGenerationIdentity } from '../../generation/served_generation'
+import { resolveChartServedGeneration, servedBuildIdsForTables, servedGenerationIdentity } from '../../generation/served_generation'
 
 const DEFAULT_DISCOVERY_LIMIT = 20
 const MAX_DISCOVERY_LIMIT = 200
@@ -158,8 +158,12 @@ export const queryContradictionsCapability: CapabilityDescriptor = {
       // their own runs; they are fenced to the chart's served generation, never to the chart's
       // latest completed run (RC-1).
       const generation = await resolveChartServedGeneration(chart_id, null)
-      const build_id = servedGenerationIdentity(generation)
-      const build_ids = [...generation.served_build_ids]
+      const build_ids = [...servedBuildIdsForTables(generation, [
+        'bodha_contradictions',
+        'bodha_discoveries',
+        'bodha_anomalies',
+      ])]
+      const build_id = build_ids.length ? (servedGenerationIdentity(generation) ?? `generation:${generation.generation_hash}`) : null
       if (!build_id) {
         return {
           content: {

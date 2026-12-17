@@ -10,6 +10,7 @@ import {
   resolveChartServedGeneration,
   receiptRunAdmits,
   resolvedBuildFenceIds,
+  servedBuildIdsForTables,
   servedReceiptRunAdmitsSql,
   servedRowsBuildIdSql,
 } from './served_generation'
@@ -239,5 +240,111 @@ describe('resolvedBuildFenceIds (internal, already-should-be-non-empty callers)'
   it('throws ExplicitEmptyBuildFenceError on an explicit-empty fence rather than returning []', () => {
     expect(() => resolvedBuildFenceIds([], 'test.caller')).toThrow(ExplicitEmptyBuildFenceError)
     expect(() => resolvedBuildFenceIds([], 'test.caller')).toThrow(/test\.caller/)
+  })
+})
+
+describe('table-scoped taint isolation (Issue 3C)', () => {
+  it('keeps chart_facts and chart_dashas served when only an isolated table asset (ga_tajaka) is stale in the same run', () => {
+    const generation = chartServedGenerationFromRows(chartId, null, [
+      row({ asset_id: 'ga_positions', registry_target_table: 'chart_facts', receipt_build_id: 'run-1', rows_build_id: 'run-1' }),
+      row({ asset_id: 'ga_dashas', registry_target_table: 'chart_dashas', receipt_build_id: 'run-1', rows_build_id: 'run-1' }),
+      row({
+        asset_id: 'ga_tajaka',
+        registry_target_table: 'l1_tajik_varsha_year_lords',
+        freshness_state: 'stale',
+        receipt_build_id: 'run-1',
+        rows_build_id: 'run-1',
+      }),
+    ])
+    expect(generation.served_build_ids).toEqual([])
+    expect(servedBuildIdsForTables(generation, ['chart_facts'])).toEqual(['run-1'])
+    expect(servedBuildIdsForTables(generation, ['chart_facts', 'chart_dashas'])).toEqual(['run-1'])
+    expect(servedBuildIdsForTables(generation, ['l1_tajik_varsha_year_lords'])).toEqual([])
+    // Composite callers reading both the clean table and the tainted table still refuse run-1.
+    expect(servedBuildIdsForTables(generation, ['chart_facts', 'l1_tajik_varsha_year_lords'])).toEqual([])
+  })
+
+  it('still withholds a shared table (chart_facts) when one of its writers (ga_structural) is unresolved in that run', () => {
+    const generation = chartServedGenerationFromRows(chartId, null, [
+      row({ asset_id: 'ga_positions', registry_target_table: 'chart_facts', receipt_build_id: 'run-1', rows_build_id: 'run-1' }),
+      row({
+        asset_id: 'ga_structural',
+        registry_target_table: 'chart_facts',
+        freshness_state: 'stale',
+        receipt_build_id: 'run-1',
+        rows_build_id: 'run-1',
+      }),
+      row({ asset_id: 'ga_dashas', registry_target_table: 'chart_dashas', receipt_build_id: 'run-1', rows_build_id: 'run-1' }),
+    ])
+    expect(servedBuildIdsForTables(generation, ['chart_facts'])).toEqual([])
+    expect(servedBuildIdsForTables(generation, ['chart_dashas'])).toEqual(['run-1'])
+  })
+
+  it('taints all tables of a multi-table writer (ga_condition -> ga_condition_composite + chart_facts)', () => {
+    const generation = chartServedGenerationFromRows(chartId, null, [
+      row({ asset_id: 'ga_positions', registry_target_table: 'chart_facts', receipt_build_id: 'run-1', rows_build_id: 'run-1' }),
+      row({
+        asset_id: 'ga_condition',
+        registry_target_table: 'ga_condition_composite',
+        freshness_state: 'stale',
+        receipt_build_id: 'run-1',
+        rows_build_id: 'run-1',
+      }),
+    ])
+    expect(servedBuildIdsForTables(generation, ['chart_facts'])).toEqual([])
+    expect(servedBuildIdsForTables(generation, ['ga_condition_composite'])).toEqual([])
+  })
+
+  it('isolates postgres_view (bo_samvada -> vw_chart_digest) from chart_facts while propagating dependency taint to the view', () => {
+    const g1 = chartServedGenerationFromRows(chartId, null, [
+      row({ asset_id: 'bo_laksana', registry_target_table: 'bodha_msr_signals', receipt_build_id: 'run-2', rows_build_id: 'run-2' }),
+      row({ asset_id: 'ga_structural', registry_target_table: 'chart_facts', receipt_build_id: 'run-2', rows_build_id: 'run-2' }),
+      row({
+        asset_id: 'bo_samvada',
+        registry_target_table: 'vw_chart_digest',
+        registry_storage_type: 'postgres_view',
+        registry_depends_on: ['bo_laksana'],
+        receipt_state: 'unknown',
+        freshness_state: 'unknown',
+        receipt_build_id: 'run-2',
+        rows_build_id: 'run-2',
+      }),
+    ])
+    expect(servedBuildIdsForTables(g1, ['chart_facts', 'bodha_msr_signals'])).toEqual(['run-2'])
+    expect(servedBuildIdsForTables(g1, ['vw_chart_digest'])).toEqual([])
+
+    const g2 = chartServedGenerationFromRows(chartId, null, [
+      row({
+        asset_id: 'bo_laksana',
+        registry_target_table: 'bodha_msr_signals',
+        freshness_state: 'stale',
+        receipt_build_id: 'run-2',
+        rows_build_id: 'run-2',
+      }),
+      row({
+        asset_id: 'bo_samvada',
+        registry_target_table: 'vw_chart_digest',
+        registry_storage_type: 'postgres_view',
+        registry_depends_on: ['bo_laksana'],
+        receipt_build_id: 'run-2',
+        rows_build_id: 'run-2',
+      }),
+    ])
+    expect(servedBuildIdsForTables(g2, ['vw_chart_digest'])).toEqual([])
+  })
+
+  it('taints the whole run when an unresolved asset has an unknown target table', () => {
+    const generation = chartServedGenerationFromRows(chartId, null, [
+      row({ asset_id: 'ga_positions', registry_target_table: 'chart_facts', receipt_build_id: 'run-1', rows_build_id: 'run-1' }),
+      row({
+        asset_id: 'unknown_asset',
+        registry_target_table: null,
+        freshness_state: 'stale',
+        receipt_build_id: 'run-1',
+        rows_build_id: 'run-1',
+      }),
+    ])
+    expect(servedBuildIdsForTables(generation, ['chart_facts'])).toEqual([])
+    expect(generation.withheld_tables_by_build?.['run-1']).toEqual(['*'])
   })
 })

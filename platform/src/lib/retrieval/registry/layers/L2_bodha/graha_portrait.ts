@@ -235,7 +235,12 @@ export const grahaPortraitCapability: CapabilityDescriptor = {
     // Packet A: resolve the served generation once. Without one, no generation-sensitive section is
     // read — there is no fallback to the chart's current rows — and each requested one is named in
     // `components_unavailable`. The self-fenced section (dashas) is unaffected.
-    const fence = await resolveCompositeFence(chart_id, 'graha_portrait')
+    const fence = await resolveCompositeFence(chart_id, 'graha_portrait', [
+      'chart_facts',
+      'bodha_msr_signals',
+      'bodha_cgm_nodes',
+      'bodha_cgm_edges',
+    ])
     const fenceArgs: FactRow = fence.fenced ? { build_id: fence.build_ids } : {}
 
     const ayanamsha_id = (args['ayanamsha_id'] as string | undefined) ?? DEFAULT_AYANAMSHA

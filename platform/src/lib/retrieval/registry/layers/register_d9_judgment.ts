@@ -103,7 +103,7 @@ import {
   type GocharaSweepWindow,
 } from './reading_checklist'
 import { resolveL2Lineage, l2LineageFlag } from '../../provenance/l2_lineage'
-import { resolvedBuildFenceIds, ExplicitEmptyBuildFenceError, resolveChartServedGeneration, resolvedRowsBuildId, servedGenerationIdentity, type BuildFence, type ChartServedGeneration, type UnresolvedAssetGeneration } from '../generation/served_generation'
+import { resolvedBuildFenceIds, ExplicitEmptyBuildFenceError, resolveChartServedGeneration, resolvedRowsBuildId, servedBuildIdsForTables, servedGenerationIdentity, type BuildFence, type ChartServedGeneration, type UnresolvedAssetGeneration } from '../generation/served_generation'
 
 // F-119 (EKAVĀKYATĀ A-06): attach resolution_disclosure to gochara_sweep rows.
 // Mirrors the same helper in register_d8_assess_domain.ts — see that file for the
@@ -663,8 +663,14 @@ export const judgmentQueryCapability: CapabilityDescriptor = {
         is_error: true,
       }
     }
-    const build_id = servedGenerationIdentity(generation)
-    const build_ids = generation.served_build_ids
+    const build_ids = servedBuildIdsForTables(generation, [
+      'chart_facts',
+      'bodha_msr_signals',
+      'bodha_mechanisms',
+      'bodha_pratijna',
+      'chart_dashas',
+    ])
+    const build_id = build_ids.length ? (servedGenerationIdentity(generation) ?? `generation:${generation.generation_hash}`) : null
     const unresolvedAssets = Object.values(generation.assets)
       .filter((asset): asset is UnresolvedAssetGeneration => asset.state === 'unresolved')
       .map((asset) => ({ asset_id: asset.asset_id, reason: asset.reason }))
