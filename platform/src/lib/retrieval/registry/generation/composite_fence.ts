@@ -8,7 +8,13 @@
  * components, names each one in a machine-readable `components_unavailable` list, and still returns
  * everything that does not depend on a generation. One schema, defined here, serves both tools.
  */
-import { resolveChartServedGeneration, servedGenerationIdentity } from './served_generation'
+import {
+  resolveChartServedGeneration,
+  servedGenerationIdentity,
+  summarizeServedGenerationCause,
+  type ServedGenerationWithheldBuild,
+  type UnresolvedAssetCause,
+} from './served_generation'
 
 /** Why a generation-sensitive component was withheld. Stable, machine-readable. */
 export type UnavailableComponentCode = 'served_generation_unresolved' | 'no_served_generation'
@@ -33,7 +39,14 @@ export function componentFailures(components: readonly string[]): ComponentFailu
 
 export type CompositeFence =
   | { readonly fenced: true; readonly build_ids: readonly string[] }
-  | { readonly fenced: false; readonly code: UnavailableComponentCode }
+  | {
+      readonly fenced: false
+      readonly code: UnavailableComponentCode
+      readonly unresolved_assets?: readonly UnresolvedAssetCause[]
+      readonly withheld_builds?: readonly ServedGenerationWithheldBuild[]
+      readonly unresolved_assets_total?: number
+      readonly withheld_builds_total?: number
+    }
 
 /**
  * How a component relates to the served generation (the audit each composite records):
@@ -71,7 +84,10 @@ export async function resolveCompositeFence(chartId: string, toolName: string): 
     if (servedGenerationIdentity(generation) && generation.served_build_ids.length > 0) {
       return { fenced: true, build_ids: generation.served_build_ids }
     }
-    return { fenced: false, code: 'no_served_generation' }
+    const hasDetail = generation.assets !== undefined || generation.withheld_builds !== undefined
+    return hasDetail
+      ? { fenced: false, code: 'no_served_generation', ...summarizeServedGenerationCause(generation) }
+      : { fenced: false, code: 'no_served_generation' }
   } catch (error) {
     console.error(`[${toolName}] served-generation resolution failed`, error)
     return { fenced: false, code: 'served_generation_unresolved' }
@@ -91,6 +107,10 @@ export function compositeGenerationFence(fence: CompositeFence, withheldCount?: 
   build_ids: readonly string[] | null
   code: UnavailableComponentCode | null
   note: string
+  unresolved_assets?: readonly UnresolvedAssetCause[]
+  withheld_builds?: readonly ServedGenerationWithheldBuild[]
+  unresolved_assets_total?: number
+  withheld_builds_total?: number
 } {
   return fence.fenced
     ? {
@@ -106,6 +126,10 @@ export function compositeGenerationFence(fence: CompositeFence, withheldCount?: 
         note: withheldCount === 0
           ? 'no served generation is resolved for this chart; no generation-sensitive component was requested, so nothing was withheld'
           : REASON[fence.code],
+        ...(fence.unresolved_assets !== undefined ? { unresolved_assets: fence.unresolved_assets } : {}),
+        ...(fence.withheld_builds !== undefined ? { withheld_builds: fence.withheld_builds } : {}),
+        ...(fence.unresolved_assets_total !== undefined ? { unresolved_assets_total: fence.unresolved_assets_total } : {}),
+        ...(fence.withheld_builds_total !== undefined ? { withheld_builds_total: fence.withheld_builds_total } : {}),
       }
 }
 

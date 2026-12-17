@@ -103,12 +103,17 @@ beforeEach(() => {
 
 describe('assess_* served-generation fence', () => {
   it('fails closed before any leg when no chart receipt resolves to a served generation', async () => {
-    installRouter([receiptRow('ga_structural', { freshness_state: 'stale' })])
+    installRouter([receiptRow('ga_structural', { freshness_state: 'stale' }), receiptRow('ga_positions')])
     const result = await run()
     expect(result.is_error).toBe(true)
     expect(result.content).toMatchObject({
       code: 'no_served_generation',
       unresolved_assets: [{ asset_id: 'ga_structural', reason: 'receipt_not_fresh' }],
+      withheld_builds: [{
+        build_id: SERVED,
+        unresolved_asset_ids: ['ga_structural'],
+        resolved_asset_ids: ['ga_positions'],
+      }],
     })
     expect(domainReadingHandler).not.toHaveBeenCalled()
     expect(derivedReads()).toEqual([])

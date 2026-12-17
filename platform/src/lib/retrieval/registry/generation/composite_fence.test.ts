@@ -38,6 +38,32 @@ describe('resolveCompositeFence', () => {
     await expect(resolveCompositeFence(CHART_ID, 'query_planet')).resolves.toEqual({ fenced: false, code: 'no_served_generation' })
   })
 
+  it('carries unresolved_assets and withheld_builds through resolveCompositeFence and compositeGenerationFence', async () => {
+    mockResolve.mockResolvedValue({
+      served_build_ids: [],
+      assets: {
+        ga_tajaka: { asset_id: 'ga_tajaka', state: 'unresolved', reason: 'receipt_not_fresh', partitions: [] },
+      },
+      withheld_builds: [
+        { build_id: SERVED, unresolved_asset_ids: ['ga_tajaka'], resolved_asset_ids: ['ga_positions'] },
+      ],
+    })
+    const fence = await resolveCompositeFence(CHART_ID, 'graha_portrait')
+    expect(fence).toEqual({
+      fenced: false,
+      code: 'no_served_generation',
+      unresolved_assets: [{ asset_id: 'ga_tajaka', reason: 'receipt_not_fresh' }],
+      withheld_builds: [{ build_id: SERVED, unresolved_asset_ids: ['ga_tajaka'], resolved_asset_ids: ['ga_positions'] }],
+    })
+    expect(compositeGenerationFence(fence, 1)).toMatchObject({
+      fenced: false,
+      build_ids: null,
+      code: 'no_served_generation',
+      unresolved_assets: [{ asset_id: 'ga_tajaka', reason: 'receipt_not_fresh' }],
+      withheld_builds: [{ build_id: SERVED, unresolved_asset_ids: ['ga_tajaka'], resolved_asset_ids: ['ga_positions'] }],
+    })
+  })
+
   it('reports served_generation_unresolved when resolution throws, logging server-side only', async () => {
     mockResolve.mockRejectedValue(new Error('relation "asset_provenance_receipts" does not exist'))
     const fence = await resolveCompositeFence(CHART_ID, 'graha_portrait')

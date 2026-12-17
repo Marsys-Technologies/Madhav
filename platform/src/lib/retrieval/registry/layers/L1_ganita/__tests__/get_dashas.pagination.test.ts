@@ -258,6 +258,57 @@ describe('get_dashas build-pinned cursor pagination', () => {
     expect(content['natal_condition_provenance']).not.toBe('chart_facts:re-derived@serve (WP-1.8/R-43)')
   })
 
+  it('discloses unresolved_assets and withheld_builds in natal_condition_cause when receipts are withheld', async () => {
+    const row = { ...dasha('a'), lord_graha: 'Venus' }
+    queryMock.mockImplementation((sql: string) => {
+      if (typeof sql !== 'string') return Promise.resolve({ rows: [] })
+      if (sql.includes('replacement_fence AS')) {
+        return Promise.resolve({ rows: [{
+          replacement_in_progress: false,
+          eligible_build_id: 'build-a',
+          rows: [row],
+        }] })
+      }
+      if (sql.includes('FROM asset_provenance_receipts receipt') && sql.includes('AS rows_build_id')) {
+        return Promise.resolve({ rows: [
+          {
+            asset_id: 'ga_tajaka', chart_id: CHART_ID, partition_key: '__whole_asset__', receipt_version: 'v1',
+            receipt_build_id: 'build-a', writer_run_id: 'build-a', rows_build_id: 'build-a',
+            receipt_state: 'proven', freshness_state: 'stale', output_digest_spec_sha256: 'a'.repeat(64),
+            spec_active: true, receipt_run_state: 'completed', receipt_asset_present: true,
+            receipt_asset_state: 'complete', receipt_asset_outcome: 'lit', writer_held_back: false,
+            failed_cowriter_attempts: [], receipt_disposition: 'build', observed_at: '2026-11-21T00:00:00Z',
+          },
+          {
+            asset_id: 'ga_positions', chart_id: CHART_ID, partition_key: '__whole_asset__', receipt_version: 'v1',
+            receipt_build_id: 'build-a', writer_run_id: 'build-a', rows_build_id: 'build-a',
+            receipt_state: 'proven', freshness_state: 'fresh', output_digest_spec_sha256: 'b'.repeat(64),
+            spec_active: true, receipt_run_state: 'completed', receipt_asset_present: true,
+            receipt_asset_state: 'complete', receipt_asset_outcome: 'lit', writer_held_back: false,
+            failed_cowriter_attempts: [], receipt_disposition: 'build', observed_at: '2026-11-21T00:00:00Z',
+          },
+        ] })
+      }
+      if (sql.startsWith('SELECT MAX(level_n)')) return Promise.resolve({ rows: [{ max_level: 3 }] })
+      throw new Error(`unexpected query: ${sql}`)
+    })
+
+    const result = await getDashasCapability.handler(args({ build_id: 'build-a' }), undefined)
+    const content = result.content as Record<string, unknown>
+    expect(content['natal_condition_provenance']).toBe('unavailable:no_served_generation')
+    expect(content['natal_condition_cause']).toEqual({
+      unresolved_assets: [{ asset_id: 'ga_tajaka', reason: 'receipt_not_fresh' }],
+      withheld_builds: [{
+        build_id: 'build-a',
+        unresolved_asset_ids: ['ga_tajaka'],
+        resolved_asset_ids: ['ga_positions'],
+      }],
+    })
+    expect((result as { judgment_flags?: Array<{ code: string }> }).judgment_flags?.some(
+      (f) => f.code === 'served_generation_unresolved_assets',
+    )).toBe(true)
+  })
+
   it('discloses (never silently claims re-derived) when served-generation resolution itself throws', async () => {
     const row = { ...dasha('a'), lord_graha: 'Venus' }
     queryMock.mockImplementation((sql: string) => {

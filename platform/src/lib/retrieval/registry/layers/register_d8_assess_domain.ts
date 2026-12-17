@@ -64,6 +64,7 @@ import {
   ExplicitEmptyBuildFenceError,
   resolveChartServedGeneration,
   servedGenerationIdentity,
+  summarizeServedGenerationCause,
   type BuildFence,
   type ChartServedGeneration,
   type UnresolvedAssetGeneration,
@@ -733,7 +734,7 @@ async function runAssessDomain(
         error: `assess_${requested_domain_key}: no chart receipt resolves to a served generation; refusing unfenced fact reads.`,
         code: 'no_served_generation',
         chart_id,
-        unresolved_assets: unresolvedAssets,
+        ...summarizeServedGenerationCause(generation),
       },
       is_error: true,
     }
