@@ -118,6 +118,25 @@ describe('query_planet without a valid served generation', () => {
     expect(JSON.stringify(content)).not.toMatch(/db unreachable|asset_provenance_receipts/)
     expect(console.error).toHaveBeenCalledWith('[query_planet] served-generation resolution failed', expect.any(Error))
   })
+
+  it('includes unresolved_assets and withheld_builds in generation_fence on no_served_generation', async () => {
+    mockResolve.mockResolvedValue({
+      served_build_ids: [],
+      assets: {
+        ga_tajaka: { asset_id: 'ga_tajaka', state: 'unresolved', reason: 'receipt_not_fresh', partitions: [] },
+      },
+      withheld_builds: [
+        { build_id: SERVED, unresolved_asset_ids: ['ga_tajaka'], resolved_asset_ids: ['ga_positions'] },
+      ],
+    })
+    const { content } = await run()
+    expect(content['generation_fence']).toMatchObject({
+      fenced: false,
+      code: 'no_served_generation',
+      unresolved_assets: [{ asset_id: 'ga_tajaka', reason: 'receipt_not_fresh' }],
+      withheld_builds: [{ build_id: SERVED, unresolved_asset_ids: ['ga_tajaka'], resolved_asset_ids: ['ga_positions'] }],
+    })
+  })
 })
 
 describe('query_planet partial source failures (generation resolved)', () => {

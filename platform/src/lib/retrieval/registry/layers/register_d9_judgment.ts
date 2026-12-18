@@ -103,7 +103,7 @@ import {
   type GocharaSweepWindow,
 } from './reading_checklist'
 import { resolveL2Lineage, l2LineageFlag } from '../../provenance/l2_lineage'
-import { resolvedBuildFenceIds, ExplicitEmptyBuildFenceError, resolveChartServedGeneration, resolvedRowsBuildId, servedGenerationIdentity, type BuildFence, type ChartServedGeneration, type UnresolvedAssetGeneration } from '../generation/served_generation'
+import { resolvedBuildFenceIds, ExplicitEmptyBuildFenceError, resolveChartServedGeneration, resolvedRowsBuildId, servedGenerationIdentity, summarizeServedGenerationCause, type BuildFence, type ChartServedGeneration, type UnresolvedAssetGeneration } from '../generation/served_generation'
 
 // F-119 (EKAVĀKYATĀ A-06): attach resolution_disclosure to gochara_sweep rows.
 // Mirrors the same helper in register_d8_assess_domain.ts — see that file for the
@@ -674,7 +674,7 @@ export const judgmentQueryCapability: CapabilityDescriptor = {
           error: 'judgment_query: no chart receipt resolves to a served generation; refusing unfenced fact reads.',
           code: 'no_served_generation',
           chart_id,
-          unresolved_assets: unresolvedAssets,
+          ...summarizeServedGenerationCause(generation),
         },
         is_error: true,
       }

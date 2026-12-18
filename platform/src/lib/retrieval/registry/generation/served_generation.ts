@@ -570,6 +570,78 @@ export function resolvedRowsBuildId(generation: ChartServedGeneration, assetId: 
   return asset?.state === 'resolved' ? asset.rows_build_id : null
 }
 
+export interface UnresolvedAssetCause {
+  readonly asset_id: string
+  readonly reason: UnresolvedGenerationReason
+}
+
+export interface ServedGenerationWithheldBuild {
+  readonly build_id: string
+  readonly unresolved_asset_ids: readonly string[]
+  readonly resolved_asset_ids: readonly string[]
+}
+
+export interface ServedGenerationCauseSummary {
+  readonly unresolved_assets: readonly UnresolvedAssetCause[]
+  readonly withheld_builds: readonly ServedGenerationWithheldBuild[]
+  readonly unresolved_assets_total?: number
+  readonly withheld_builds_total?: number
+}
+
+const DEFAULT_MAX_UNRESOLVED_ASSETS = 25
+const DEFAULT_MAX_WITHHELD_BUILDS = 10
+
+/**
+ * Compact, de-duplicated refusal cause extracted from a ChartServedGeneration.
+ * Caps long lists while disclosing the true total whenever truncated.
+ */
+export function summarizeServedGenerationCause(
+  generation: Partial<Pick<ChartServedGeneration, 'assets' | 'withheld_builds'>>,
+  maxAssets = DEFAULT_MAX_UNRESOLVED_ASSETS,
+  maxBuilds = DEFAULT_MAX_WITHHELD_BUILDS,
+): ServedGenerationCauseSummary {
+  const dedupedAssets = new Map<string, UnresolvedGenerationReason>()
+  for (const asset of Object.values(generation.assets ?? {})) {
+    if (asset?.state === 'unresolved' && !dedupedAssets.has(asset.asset_id)) {
+      dedupedAssets.set(asset.asset_id, asset.reason)
+    }
+  }
+  const allUnresolved: UnresolvedAssetCause[] = [...dedupedAssets.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([asset_id, reason]) => ({ asset_id, reason }))
+
+  const dedupedBuilds = new Map<string, ServedGenerationWithheldBuild>()
+  for (const entry of generation.withheld_builds ?? []) {
+    if (!entry?.build_id) continue
+    const prev = dedupedBuilds.get(entry.build_id)
+    const nextUnresolved = [...new Set(entry.unresolved_asset_ids)].sort()
+    const nextResolved = [...new Set(entry.resolved_asset_ids)].sort()
+    if (!prev) {
+      dedupedBuilds.set(entry.build_id, {
+        build_id: entry.build_id,
+        unresolved_asset_ids: nextUnresolved,
+        resolved_asset_ids: nextResolved,
+      })
+    } else {
+      dedupedBuilds.set(entry.build_id, {
+        build_id: entry.build_id,
+        unresolved_asset_ids: [...new Set([...prev.unresolved_asset_ids, ...nextUnresolved])].sort(),
+        resolved_asset_ids: [...new Set([...prev.resolved_asset_ids, ...nextResolved])].sort(),
+      })
+    }
+  }
+  const allBuilds = [...dedupedBuilds.values()].sort((a, b) => a.build_id.localeCompare(b.build_id))
+
+  const unresolved_assets = allUnresolved.slice(0, maxAssets)
+  const withheld_builds = allBuilds.slice(0, maxBuilds)
+  return {
+    unresolved_assets,
+    withheld_builds,
+    ...(allUnresolved.length > unresolved_assets.length ? { unresolved_assets_total: allUnresolved.length } : {}),
+    ...(allBuilds.length > withheld_builds.length ? { withheld_builds_total: allBuilds.length } : {}),
+  }
+}
+
 /**
  * A row fence: one build id (legacy/public callers) or a served build set. Chart-level
  * consumers pass the set; single-writer tools may pass their own asset's rows build.

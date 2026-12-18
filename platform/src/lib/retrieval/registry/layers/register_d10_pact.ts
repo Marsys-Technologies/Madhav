@@ -59,7 +59,7 @@ import { query } from '@/lib/db/client'
 import type { DrillPointer, JudgmentFlagEntry } from '../../envelope'
 import { judgmentFlag, judgmentFlagsInclude } from '../../envelope'
 import { grahaCodeOf } from '@/lib/brahmagyan/grahaIdentity'
-import { resolvedBuildFenceIds, ExplicitEmptyBuildFenceError, resolveChartServedGeneration, servedGenerationIdentity, type BuildFence } from '../generation/served_generation'
+import { resolvedBuildFenceIds, ExplicitEmptyBuildFenceError, resolveChartServedGeneration, servedGenerationIdentity, summarizeServedGenerationCause, type BuildFence } from '../generation/served_generation'
 
 // ── Classical dignity weighting for the CONFIRMATION stage (design §28.1's own weighting
 // discipline — deterministic, never an LLM judgment, never a fabricated probability;
@@ -229,7 +229,9 @@ export const pactQueryCapability: CapabilityDescriptor = {
         return {
           content: {
             error: 'pact_query: no chart receipt resolves to a served generation; refusing unfenced fact reads.',
-            code: 'no_served_generation', chart_id,
+            code: 'no_served_generation',
+            chart_id,
+            ...summarizeServedGenerationCause(generation),
           },
           is_error: true,
         }

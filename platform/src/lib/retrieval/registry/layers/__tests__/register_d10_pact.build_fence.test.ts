@@ -49,10 +49,24 @@ async function run(chartId = CHART_ID) {
 
 describe('pact_query served-generation fence', () => {
   it('fails closed before any stage runs when no chart receipt resolves to a served generation', async () => {
-    queryMock.mockResolvedValueOnce({ rows: [receiptRow('ga_structural', { freshness_state: 'stale' })] })
+    queryMock.mockResolvedValueOnce({
+      rows: [
+        receiptRow('ga_structural', { freshness_state: 'stale' }),
+        receiptRow('ga_positions'),
+      ],
+    })
     const result = await run()
     expect(result.is_error).toBe(true)
-    expect(result.content).toMatchObject({ code: 'no_served_generation', chart_id: CHART_ID })
+    expect(result.content).toMatchObject({
+      code: 'no_served_generation',
+      chart_id: CHART_ID,
+      unresolved_assets: [{ asset_id: 'ga_structural', reason: 'receipt_not_fresh' }],
+      withheld_builds: [{
+        build_id: SERVED,
+        unresolved_asset_ids: ['ga_structural'],
+        resolved_asset_ids: ['ga_positions'],
+      }],
+    })
     expect(judgmentQueryMock).not.toHaveBeenCalled()
   })
 

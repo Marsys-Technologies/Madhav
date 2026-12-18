@@ -37,7 +37,7 @@ import { fetchIdentityCrossCheck } from '../../../ayanamsha_cross_check_reads'
 import { } from '../../constants'
 import { DASHA_SCUS } from '../../knowledge/editorial'
 import { loadInquiryLifecycleSigningKeyRing, type InquiryLifecycleSigningKeyRing } from '@/lib/vidhi/inquiry/lifecycle_token'
-import { resolveChartServedGeneration, servedReceiptRunAdmitsSql, servedRowsBuildIdSql } from '../../generation/served_generation'
+import { resolveChartServedGeneration, servedReceiptRunAdmitsSql, servedRowsBuildIdSql, summarizeServedGenerationCause, type ServedGenerationCauseSummary } from '../../generation/served_generation'
 
 // The 7 dasha systems actually written to chart_dashas.system_id (verified live, both charts:
 // native 482012f1 + Abhinandan 1c826d5a). NOTE: this replaces a stale doc claim (Narayana/Shoola
@@ -886,6 +886,7 @@ export const getDashasCapability: CapabilityDescriptor = {
       // the same 're-derived@serve' source label as a successful pass, since every row would
       // otherwise look identically "checked and null" regardless of which happened.
       let natalConditionSource = 'chart_facts:re-derived@serve (WP-1.8/R-43)'
+      let natalConditionCause: ServedGenerationCauseSummary | null = null
       try {
         // Distinct (ayanamsha, factSubject) pairs actually present in the served rows.
         const pairs = new Map<string, { aya: string; subj: string }>()
@@ -899,13 +900,17 @@ export const getDashasCapability: CapabilityDescriptor = {
           const subs = [...new Set([...pairs.values()].map(p => p.subj))]
           // Dignity and shadbala facts are written by ga_vargas/ga_strength, not ga_dashas, so
           // they are fenced by the chart's served build set — never by the dasha rows' run.
-          const servedBuildIds = (await resolveChartServedGeneration(chartId, null)).served_build_ids
+          const generation = await resolveChartServedGeneration(chartId, null)
+          const servedBuildIds = generation.served_build_ids
           if (servedBuildIds.length === 0) {
             // Explicit-empty fence, not absence of dignity/shadbala data: binding
             // `build_id = ANY($5::uuid[])` to `[]` would match zero rows and look exactly
             // like "genuinely no dignity/shadbala facts" — refuse to run that query at all,
             // and disclose the real reason via natal_condition_source instead.
             natalConditionSource = 'unavailable:no_served_generation'
+            if (generation.assets !== undefined || generation.withheld_builds !== undefined) {
+              natalConditionCause = summarizeServedGenerationCause(generation)
+            }
           } else {
             const condRes = await query<{ ayanamsha_id: string; fact_subject: string; dignity_state: string | null; shadbala_rupa: number | null }>(
               `SELECT ayanamsha_id, fact_subject,
@@ -980,6 +985,16 @@ export const getDashasCapability: CapabilityDescriptor = {
       })
 
       const judgment_flags: JudgmentFlagEntry[] = []
+      if (natalConditionCause && (natalConditionCause.unresolved_assets.length > 0 || natalConditionCause.withheld_builds.length > 0)) {
+        const assetList = natalConditionCause.unresolved_assets.slice(0, 6).map(a => `${a.asset_id} (${a.reason})`).join(', ')
+        judgment_flags.push(judgmentFlag(
+          'served_generation_unresolved_assets',
+          `natal condition unavailable (no_served_generation)` +
+            (assetList ? `; unresolved assets: ${assetList}` : '') +
+            (natalConditionCause.withheld_builds.length ? `; withheld builds: ${natalConditionCause.withheld_builds.length}` : ''),
+          'warning',
+        ))
+      }
       if (lordGrahaApplied && lordGrahaApplied.requested !== lordGrahaApplied.stored) {
         judgment_flags.push(judgmentFlag(
           'lord_graha_resolved',
@@ -1164,6 +1179,7 @@ export const getDashasCapability: CapabilityDescriptor = {
           // needs a real detector behind it) — it must never assert a successful re-derivation
           // happened when the served generation could not be resolved.
           natal_condition_provenance: natalConditionSource,
+          ...(natalConditionCause ? { natal_condition_cause: natalConditionCause } : {}),
           ...(narration ? { narration } : {}),
           ...(drill_pointers.length > 0 ? { drill_pointers } : {}),
           ...(temporalContext ? { temporal_context: temporalContext } : {}),

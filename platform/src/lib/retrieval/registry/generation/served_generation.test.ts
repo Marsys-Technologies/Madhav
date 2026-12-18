@@ -241,3 +241,38 @@ describe('resolvedBuildFenceIds (internal, already-should-be-non-empty callers)'
     expect(() => resolvedBuildFenceIds([], 'test.caller')).toThrow(/test\.caller/)
   })
 })
+
+describe('summarizeServedGenerationCause', () => {
+  it('de-duplicates, sorts, caps, and discloses true totals when truncated', async () => {
+    const { summarizeServedGenerationCause } = await import('./served_generation')
+    const summary = summarizeServedGenerationCause({
+      assets: {
+        b_asset: { asset_id: 'b_asset', state: 'unresolved', reason: 'receipt_not_fresh', partitions: [] },
+        a_asset: { asset_id: 'a_asset', state: 'unresolved', reason: 'receipt_not_proven', partitions: [] },
+        c_asset: { asset_id: 'c_asset', state: 'unresolved', reason: 'receipt_spec_retired', partitions: [] },
+        ok_asset: {
+          asset_id: 'ok_asset', state: 'resolved', receipt_build_id: 'r1', rows_build_id: 'r1',
+          rows_binding: 'receipt_run_wrote_rows', output_digest_spec_sha256: 'a'.repeat(64),
+          observed_at: '2026-12-01T00:00:00Z', partitions: [],
+        },
+      },
+      withheld_builds: [
+        { build_id: 'b2', unresolved_asset_ids: ['b_asset', 'b_asset'], resolved_asset_ids: ['ok_asset'] },
+        { build_id: 'b1', unresolved_asset_ids: ['a_asset'], resolved_asset_ids: ['r1', 'r1'] },
+        { build_id: 'b1', unresolved_asset_ids: ['c_asset'], resolved_asset_ids: ['r2'] },
+      ],
+    }, 2, 1)
+
+    expect(summary).toEqual({
+      unresolved_assets: [
+        { asset_id: 'a_asset', reason: 'receipt_not_proven' },
+        { asset_id: 'b_asset', reason: 'receipt_not_fresh' },
+      ],
+      withheld_builds: [
+        { build_id: 'b1', unresolved_asset_ids: ['a_asset', 'c_asset'], resolved_asset_ids: ['r1', 'r2'] },
+      ],
+      unresolved_assets_total: 3,
+      withheld_builds_total: 2,
+    })
+  })
+})

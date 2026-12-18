@@ -32,7 +32,12 @@ function receiptRow(asset_id: string, overrides: Record<string, unknown> = {}) {
 
 describe('judgment mandatory served-generation fence', () => {
   it('fails closed before fact reads when no chart receipt resolves to a served generation', async () => {
-    queryMock.mockResolvedValueOnce({ rows: [receiptRow('ga_structural', { freshness_state: 'stale' })] })
+    queryMock.mockResolvedValueOnce({
+      rows: [
+        receiptRow('ga_structural', { freshness_state: 'stale' }),
+        receiptRow('ga_positions'),
+      ],
+    })
 
     const result = await judgmentQueryCapability.handler(
       { chart_id: CHART_ID, domain: 'wealth' },
@@ -44,6 +49,11 @@ describe('judgment mandatory served-generation fence', () => {
       code: 'no_served_generation',
       chart_id: CHART_ID,
       unresolved_assets: [{ asset_id: 'ga_structural', reason: 'receipt_not_fresh' }],
+      withheld_builds: [{
+        build_id: BUILD_ID,
+        unresolved_asset_ids: ['ga_structural'],
+        resolved_asset_ids: ['ga_positions'],
+      }],
     })
     expect(queryMock).toHaveBeenCalledTimes(1)
     const [sql, params] = queryMock.mock.calls[0]!

@@ -3011,6 +3011,9 @@ export function registerRegistryBridgeTools(server: McpServer, principal: Princi
     verdict_status: 'available' | 'unknown'
     /** Present only when no deterministic upstream verdict was supplied. */
     unknown_reason?: 'upstream_assessment_composition_absent' | 'upstream_assessment_error'
+    /** Additive upstream error code/message when an upstream capability returned is_error:true. */
+    upstream_error_code?: string
+    upstream_error?: string
   }
 
   const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -3025,7 +3028,7 @@ export function registerRegistryBridgeTools(server: McpServer, principal: Princi
    * preserving direct/legacy payloads unchanged.
    */
   function normalizeAssessmentPayload(response: Record<string, unknown>): Record<string, unknown> {
-    if (response['is_error'] === false && isRecord(response['content'])) {
+    if (typeof response['is_error'] === 'boolean' && isRecord(response['content'])) {
       return { ...response, ...response['content'] }
     }
     return response
@@ -3160,11 +3163,36 @@ export function registerRegistryBridgeTools(server: McpServer, principal: Princi
       ))
     }
 
+    const rawCode = typeof normalized['code'] === 'string' ? normalized['code'] : undefined
+    const KNOWN_UPSTREAM_REFUSAL_CODES = new Set(['no_served_generation', 'served_generation_resolution_failed'])
+    const upstreamErrorCode = rawCode && KNOWN_UPSTREAM_REFUSAL_CODES.has(rawCode) ? rawCode : undefined
+    const upstreamError = upstreamErrorCode && typeof normalized['error'] === 'string' ? normalized['error'] : undefined
+    const upstreamUnresolved = Array.isArray(normalized['unresolved_assets'])
+      ? normalized['unresolved_assets'] as Array<{ asset_id?: string; reason?: string }>
+      : undefined
+    const upstreamWithheld = Array.isArray(normalized['withheld_builds'])
+      ? normalized['withheld_builds'] as Array<{ build_id?: string; unresolved_asset_ids?: string[]; resolved_asset_ids?: string[] }>
+      : undefined
+    if (upstreamErrored && upstreamErrorCode === 'no_served_generation') {
+      const assetSummary = (upstreamUnresolved ?? [])
+        .slice(0, 6)
+        .map((a) => `${a.asset_id ?? 'unknown'} (${a.reason ?? 'unresolved'})`)
+        .join(', ')
+      const flagText =
+        `no_served_generation: assessment refused unfenced reads` +
+        (assetSummary ? `; unresolved assets: ${assetSummary}` : '') +
+        (upstreamWithheld?.length ? `; withheld builds: ${upstreamWithheld.length}` : '')
+      disclosureFlags.push('served_generation_unresolved_assets')
+      flags.push(judgmentFlag('served_generation_unresolved_assets', flagText, 'warning'))
+    }
+
     const kernel: AssessmentKernel = {
       verdict: verdict ?? '',
       verdict_status: verdict ? 'available' : 'unknown',
       ...(verdict ? {} : {
         unknown_reason: upstreamErrored ? 'upstream_assessment_error' as const : 'upstream_assessment_composition_absent' as const,
+        ...(upstreamErrored && upstreamErrorCode ? { upstream_error_code: upstreamErrorCode } : {}),
+        ...(upstreamErrored && upstreamError ? { upstream_error: upstreamError } : {}),
       }),
       flags,
       // F-175: `SaraKernel.promise` has existed since A-08 and was null on EVERY assess_*
@@ -3190,6 +3218,12 @@ export function registerRegistryBridgeTools(server: McpServer, principal: Princi
       chart_id: normalized['chart_id'],
       ayanamsha_id: normalized['ayanamsha_id'],
       reading_checklist: normalized['reading_checklist'],
+      ...(upstreamErrored && upstreamErrorCode ? { upstream_error_code: upstreamErrorCode } : {}),
+      ...(upstreamErrored && upstreamError ? { upstream_error: upstreamError } : {}),
+      ...(upstreamUnresolved !== undefined ? { unresolved_assets: upstreamUnresolved } : {}),
+      ...(upstreamWithheld !== undefined ? { withheld_builds: upstreamWithheld } : {}),
+      ...(typeof normalized['unresolved_assets_total'] === 'number' ? { unresolved_assets_total: normalized['unresolved_assets_total'] } : {}),
+      ...(typeof normalized['withheld_builds_total'] === 'number' ? { withheld_builds_total: normalized['withheld_builds_total'] } : {}),
       // F-113: the D1 significator condition's structured detail. Its HEADLINE already rides
       // in kernel.verdict (budget-immune); this is the drillable full set. Grounding is
       // dropped all-or-nothing under budget pressure, which is precisely why the fact is not
