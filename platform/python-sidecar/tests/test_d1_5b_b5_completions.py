@@ -21,9 +21,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 # ── Item 1: CR-17 Karakamsha (AK's D9 sign) ───────────────────────────────────
 class TestKarakamshaAKD9Sign:
     def test_emits_ak_d9_sign_and_atmakaraka(self):
-        from ga_writers.ga_sensitive_writer import (
-            _build_karakamsa_rows, _d9_sign, SIGNS,
-        )
+        from ga_writers.ga_sensitive_writer import _build_karakamsa_rows
         # Construct longitudes so the Atmakaraka (highest degree-in-sign among the
         # 7 classical grahas) is unambiguously Jupiter at 28.5° into its sign.
         all_longs = {
@@ -41,10 +39,10 @@ class TestKarakamshaAKD9Sign:
         by_key = {r["fact_key"]: r for r in rows}
 
         assert by_key["atmakaraka_graha"]["fact_value_text"] == "Jupiter"
-        # Karakamsa = D9 sign of the AK's longitude.
-        expected_d9 = _d9_sign(all_longs["JUP"])
-        assert expected_d9 in SIGNS
-        assert by_key["sign"]["fact_value_text"] == expected_d9
+        # Karakamsa = D9 sign of the AK's longitude. Expected value worked by hand, never
+        # taken from the writer under test: Leo 28.5° is the 9th navamsa; Leo (fixed) counts
+        # from its 9th sign (Aries), so the 9th from Aries = Sagittarius.
+        assert by_key["sign"]["fact_value_text"] == "Sagittarius"
         # every row is the KARAKAMSA subject under the karakamsa_position category
         assert all(r["fact_category"] == "karakamsa_position" for r in rows)
         assert all(r["fact_subject"] == "KARAKAMSA" for r in rows)

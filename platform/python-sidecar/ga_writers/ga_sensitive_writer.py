@@ -1413,10 +1413,10 @@ def _build_karakamsa_rows(
     ak_graha = max(grahas_7, key=lambda g: grahas_7[g] % 30.0)
     ak_long = grahas_7[ak_graha]
 
-    # Karakamsa = D9 sign of AK
-    d9_sign = _d9_sign(ak_long)
-    d9_sign_idx = SIGNS.index(d9_sign)
-    d9_long = d9_sign_idx * 30.0  # Approximate longitude at start of D9 sign
+    # Karakamsa = D9 (navamsa) sign of AK; sign and longitude are read from one value so they cannot disagree.
+    # Not `_d9_sign`: it clamps the navamsa index to 0-3 (there are nine). Same rule as ga_vargas_writer D9.
+    d9_long = (ak_long * 9.0) % 360.0
+    d9_sign = SIGNS[int(d9_long / 30.0)]
 
     rows = [
         _make_row("karakamsa_position", "KARAKAMSA", "sign",
