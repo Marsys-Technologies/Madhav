@@ -637,10 +637,7 @@ class TestForensicDerivedConsistency:
 
     def test_karakamsa_sign_matches_ak_d9(self, all_rows):
         """Karakamsa sign must be D9 sign of Atmakaraka (Moon)."""
-        w = _import_writer()
-        # Moon at 321° → D9 sign
-        d9_sign = w._d9_sign(_TEST_MOON_LONG)
-        km_rows = _get_rows_for_category(all_rows, "karakamsa_position")
+        d9_sign = "Aries"  # 321 × 9 mod 360 = 9 degrees
         sign_row = _get_row(all_rows, "karakamsa_position", "KARAKAMSA", "sign")
         assert sign_row is not None, "No karakamsa KARAKAMSA.sign row"
         assert sign_row["fact_value_text"] == d9_sign, (
@@ -650,12 +647,9 @@ class TestForensicDerivedConsistency:
     def test_vargottama_flag_correct_for_lagna(self):
         """Near-sign Lagna at 5° — vargottama depends on D9 sign match."""
         w = _import_writer()
-        # Lagna at 5° (Aries, sign_idx=0 → Movable → D9 starts at Aries)
-        # pada = 5/3.333 = 1 → pada 1 → D9 = Aries
-        d9 = w._d9_sign(_TEST_LAGNA_LONG)
-        expected_varg = (SIGNS[0] == d9)  # Aries D1 == D9
-        varg = w._is_vargottama(_TEST_LAGNA_LONG)
-        assert varg == expected_varg
+        # 5 × 9 = 45 degrees, Taurus, different from Aries in D1.
+        assert w._d9_sign(_TEST_LAGNA_LONG) == "Taurus"
+        assert not w._is_vargottama(_TEST_LAGNA_LONG)
 
 
 # ── 53–54: Phantom UUID + ayanamsha ──────────────────────────────────────────
