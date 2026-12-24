@@ -811,7 +811,6 @@ _EXEMPT = {
     "bg_sky_calendar": "L0: own fail-closed explicit-path backend check",
     "bg_parihara_rules": "reference data: reads panchang_engine.shastra_tables only, no ephemeris",
     "ga_ayurdaya": "imports jhora const only; positions are read from L1 facts",
-    "ga_sensitive_degree": "imports jhora const only; positions are read from L1 facts",
     "ga_condition": "imports pyjhora_adapter.version only; derives from stored facts",
     "ka_gochara": "Pravaha-owned; kernel fails closed and records its backend",
     "ka_gochara_v3_century_materialize": "Pravaha-owned; kernel fails closed and records its backend",

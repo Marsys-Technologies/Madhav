@@ -638,24 +638,24 @@ def load_positions(conn: Any, chart_id: str, ayanamsha_id: str) -> dict[str, dic
     return out
 
 
-def _ayanamsha_offset_deg(conn: Any, ayanamsha_id: str) -> Optional[float]:
-    """Best-effort ayanamsha degree offset (sidereal→tropical) from chart_facts, if present.
-    Returns None when unavailable — kranti then flags tropical longitude unresolved."""
-    try:
-        with conn.cursor(row_factory=psycopg.rows.tuple_row) as cur:
-            cur.execute(
-                """
-                SELECT fact_value_num FROM chart_facts
-                WHERE ayanamsha_id = %s AND fact_key = 'ayanamsha_value'
-                  AND fact_value_num IS NOT NULL
-                LIMIT 1
-                """,
-                (ayanamsha_id,),
-            )
-            row = cur.fetchone()
-            return float(row[0]) if row else None
-    except Exception:
-        return None
+def _ayanamsha_offset_deg(birth: dict, ayanamsha_id: str) -> float:
+    """Rotate stored sidereal positions at this chart's UT instant, including nutation."""
+    import swisseph as swe
+    from panchang_engine.swiss_backend import ensure_swiss_backend
+    from panchang_engine.swiss_state import swiss_state_scope
+    from pyjhora_adapter._ayanamsha import resolve_mode
+
+    dt = datetime.fromisoformat(birth["datetime_iso"])
+    hour = dt.hour + dt.minute / 60 + dt.second / 3600 - float(birth["tz_offset_hours"])
+    jd = swe.julday(dt.year, dt.month, dt.day, hour)
+    _, mode = resolve_mode(ayanamsha_id)
+    with swiss_state_scope():
+        ensure_swiss_backend(jd)
+        swe.set_sid_mode(mode)
+        flags, offset = swe.get_ayanamsa_ex_ut(jd, swe.FLG_SWIEPH | swe.FLG_TRUEPOS)
+    if not (flags & swe.FLG_SWIEPH) or not math.isfinite(offset):
+        raise ValueError("Missing Swiss Ephemeris rotation for Kranti")
+    return offset
 
 
 # ── row builder ────────────────────────────────────────────────────────────────────
@@ -804,7 +804,7 @@ def build_sensitive_degree_rows(
 
 
 def build_ga_sensitive_degree_substep(
-    chart_id: str, build_id: str, ayanamsha_id: str, conn: Any,
+    chart_id: str, build_id: str, ayanamsha_id: str, conn: Any, *, birth_params: dict,
 ) -> int:
     """Build + insert sensitive_degree_check rows for one (chart × ayanamsha).
     Orchestrator owns the transaction — this never commits/closes conn."""
@@ -813,7 +813,7 @@ def build_ga_sensitive_degree_substep(
         logger.warning("[ga_sensitive_degree] no positions for chart=%s aya=%s",
                        chart_id, ayanamsha_id)
         return 0
-    offset = _ayanamsha_offset_deg(conn, ayanamsha_id)
+    offset = _ayanamsha_offset_deg(birth_params, ayanamsha_id)
     rows = build_sensitive_degree_rows(chart_id, build_id, ayanamsha_id, positions, offset)
     # MC-029 (Śodhana Builder T6): Yogi/Avayogi/Duplicate-Yogi/Sahayogi, under the separate
     # YOGI_CATEGORY fact_category. Appended into the SAME rows list so the single
