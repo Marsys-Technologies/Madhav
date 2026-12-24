@@ -82,17 +82,17 @@ def _fetch_vargottama_facts(conn: Any, chart_id: str, aya: str) -> dict[str, dic
            FROM chart_facts
            WHERE chart_id = %s AND ayanamsha_id = %s
              AND fact_category = 'vargottama_per_varga' AND fact_key = 'is_vargottama'
-             AND fact_subject LIKE 'D9_%%'""",
+             AND left(fact_subject, 3) = 'D9_'""",
         [chart_id, aya],
     ).fetchall()
     out: dict[str, dict] = {}
     for r in rows:
-        if isinstance(r, dict):
-            fid, subj, vnum = r["fact_id"], r["fact_subject"], r["fact_value_num"]
-        else:
-            fid, subj, vnum = r[0], r[1], r[2]
-        graha_code = str(subj).replace("D9_", "", 1)
-        out[graha_code] = {"is_vargottama": bool(vnum), "fact_id": fid}
+        values = (r["fact_id"], r["fact_subject"], r["fact_value_num"]) if isinstance(r, dict) else r
+        fid, subj, vnum = values
+        _record_d9_flag(out, aya, str(subj)[3:], fid, vnum)
+    missing = set(GRAHAS) - out.keys()
+    if missing:
+        raise ValueError(f"Missing structural D9 flags in {aya}: {sorted(missing)}")
     return out
 
 
@@ -280,7 +280,7 @@ def build_vargottama_rows(
             chart_id=chart_id, ayanamsha_id=ayanamsha_id, build_id=build_id,
             signal_type_class=VARGOTTAMA_AMPLIFICATION_SIGNAL_TYPE_CLASS,
             subsystem=VARGOTTAMA_AMPLIFICATION_SUBSYSTEM,
-            source_l1_asset="ga_vargas",
+            source_l1_asset="ga_structural",
             signal_subkey=graha_code,
             summary=f"category=vargottama_amplification | graha={graha_display} | "
                     f"varga=D9 | house_d1={house_d1} | sign={sign} | valence={vg_verdict.valence}",
@@ -428,3 +428,12 @@ def build_dhana_axis_rows(
             now=now,
         ))
     return rows
+
+
+def _record_d9_flag(out: dict[str, dict], aya: str, graha: str, fid: str, value: Any) -> None:
+    """An unavailable D9 flag must never be interpreted as a negative result."""
+    if graha not in GRAHAS:
+        return
+    if graha in out or value not in (0, 1) or not fid:
+        raise ValueError(f"Invalid or duplicate D9 flag for {graha} in {aya}")
+    out[graha] = {"is_vargottama": bool(value), "fact_id": fid}

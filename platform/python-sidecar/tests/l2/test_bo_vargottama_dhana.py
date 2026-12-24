@@ -56,6 +56,8 @@ def test_vargottama_fires_only_for_true_graha():
     assert len(rows) == 1
     assert rows[0]["signal_type_id"] == "vargottama_amplification:MER"
     assert rows[0]["signal_type_class"] == VARGOTTAMA_AMPLIFICATION_SIGNAL_TYPE_CLASS
+    assert rows[0]["source_l1_asset"] == "ga_structural"
+    assert rows[0]["constituent_facts_array"] == ["fmer", "mer_h"]
     cfg = json.loads(rows[0]["configuration_jsonb"])
     assert cfg["is_vargottama"] is True
     assert rows[0]["valence"] == "benefic"
@@ -217,3 +219,22 @@ def test_bo_vargottama_dhana_writer_is_registered():
 
     assert BoVargottamaDhanaWriter.asset_id == "bo_vargottama_dhana"
     assert get_writer("bo_vargottama_dhana") is BoVargottamaDhanaWriter
+
+
+def test_structural_d9_read_distinguishes_no_firings_from_bad_inputs():
+    from unittest.mock import Mock
+    import pytest
+    from bodha_writers.vargottama_dhana_emitter import _fetch_vargottama_facts
+
+    conn = Mock()
+    rows = [(f"fact-{g}", f"D9_{g}", 0) for g in GRAHAS]
+    fetch = conn.execute.return_value.fetchall
+    fetch.return_value = rows
+    flags = _fetch_vargottama_facts(conn, "chart", "frame")
+    assert set(flags) == set(GRAHAS)
+    assert not any(flag["is_vargottama"] for flag in flags.values())
+
+    for invalid in (rows[:-1], rows + rows[:1], [(rows[0][0], rows[0][1], None)] + rows[1:]):
+        fetch.return_value = invalid
+        with pytest.raises(ValueError, match="D9"):
+            _fetch_vargottama_facts(conn, "chart", "frame")
