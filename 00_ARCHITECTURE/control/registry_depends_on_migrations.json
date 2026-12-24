@@ -57,6 +57,7 @@
     "platform/supabase/migrations": [
       "1035_data_plane_l1_producer_history.sql",
       "1036_data_plane_l2_producer_generations.sql",
+      "1422_bodha_vargottama_structural_dependency.sql",
       "167_asset_registry.sql",
       "174_brahmagyan_naming_reconciliation.sql",
       "179_l0_phase_alpha_asset_registry.sql",

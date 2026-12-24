@@ -306,7 +306,7 @@ def test_the_set_of_migrations_that_mention_depends_on_is_the_pinned_set_in_both
     assert PIN_FILE.read_text(encoding="utf-8") == R.migration_pin_text(found)               # the pin is what the tool writes
 
 
-def test_the_seed_and_the_input_differ_on_exactly_sixteen_assets_in_exactly_these_edges():
+def test_the_seed_and_the_input_differ_on_exactly_seventeen_assets_in_exactly_these_edges():
     seed = {r["asset_id"]: set(r["depends_on"]) for r in G.parse_seed_text((REPO / "platform/scripts/seed/asset_registry_seed.ts").read_text(encoding="utf-8"))}
     diff = {r["asset_id"]: (sorted(set(r["depends_on"]) - seed[r["asset_id"]]), sorted(seed[r["asset_id"]] - set(r["depends_on"])))
             for r in ROWS if r["active"] and set(r["depends_on"]) != seed[r["asset_id"]]}
@@ -322,6 +322,8 @@ def test_the_seed_and_the_input_differ_on_exactly_sixteen_assets_in_exactly_thes
         "bo_upaya": ([], ["bo_bimba"]),
         # migration 1333's edge: the seed carries it (and the ga_fact_identity row, see R.POST_DRAFT_SEED_ACTIVE), the draft input does not
         "bo_pratijna": ([], ["ga_fact_identity"]),
+        # Migration 1422 orders the D9 reader after its structural producer. The historical draft predates this edge.
+        "bo_vargottama_dhana": ([], ["ga_structural"]),
         "bo_nakshatra_semantic": (["ga_structural"], []),
         # K8-REG / migration 1392 corrects direct Kala reads in the seed.
         # The historical active draft stays at its pre-1210 + 1210 basis.

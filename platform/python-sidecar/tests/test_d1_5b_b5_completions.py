@@ -22,7 +22,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 class TestKarakamshaAKD9Sign:
     def test_emits_ak_d9_sign_and_atmakaraka(self):
         from ga_writers.ga_sensitive_writer import (
-            _build_karakamsa_rows, _d9_sign, SIGNS,
+            _build_karakamsa_rows,
         )
         # Construct longitudes so the Atmakaraka (highest degree-in-sign among the
         # 7 classical grahas) is unambiguously Jupiter at 28.5° into its sign.
@@ -42,9 +42,9 @@ class TestKarakamshaAKD9Sign:
 
         assert by_key["atmakaraka_graha"]["fact_value_text"] == "Jupiter"
         # Karakamsa = D9 sign of the AK's longitude.
-        expected_d9 = _d9_sign(all_longs["JUP"])
-        assert expected_d9 in SIGNS
-        assert by_key["sign"]["fact_value_text"] == expected_d9
+        # 148.5 × 9 mod 360 = 256.5 degrees, in Sagittarius.
+        assert by_key["sign"]["fact_value_text"] == "Sagittarius"
+        assert by_key["longitude_d9_sidereal"]["fact_value_num"] == 256.5
         # every row is the KARAKAMSA subject under the karakamsa_position category
         assert all(r["fact_category"] == "karakamsa_position" for r in rows)
         assert all(r["fact_subject"] == "KARAKAMSA" for r in rows)

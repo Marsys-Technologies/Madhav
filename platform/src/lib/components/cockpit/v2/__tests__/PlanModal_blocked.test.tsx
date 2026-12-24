@@ -129,7 +129,8 @@ describe('PlanModal read-only blocked preview', () => {
     const onRunStarted = vi.fn()
     render(<PlanModal chartId={CHART_ID} scope="asset_set" scopeTarget={ids.join(',')}
       action="rebuild" label="Rebuild through Bodha" preparation onClose={vi.fn()} onRunStarted={onRunStarted} />)
-    expect(await screen.findByText(/may need a later refresh: ka_kshetra/)).toBeVisible()
+    // The preview response can arrive before the dialog's entry animation starts.
+    await waitFor(() => expect(screen.getByText(/may need a later refresh: ka_kshetra/)).toBeVisible())
     expect(screen.getByText(/Previous separate rebuilds through verification \(Gaṇita 27m, Bodha 1h 42m\)/)).toBeVisible()
     expect(mockFetch.mock.calls[0][0]).toBe('/api/cockpit/plan')
     expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ ...body, preparation: true })

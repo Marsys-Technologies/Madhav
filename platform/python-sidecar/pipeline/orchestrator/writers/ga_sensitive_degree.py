@@ -10,6 +10,7 @@ commits/closes it; does NOT write asset_throughput.
 """
 from __future__ import annotations
 from ga_writers.data_plane_runtime import l1_producer_contract
+from panchang_engine.swiss_backend import records_swiss_backend
 
 from . import register, WriterBase, ContextSpec, WriterResult, SubStep
 
@@ -21,6 +22,7 @@ _AYANAMSHAS = [
 
 @register('ga_sensitive_degree')
 @l1_producer_contract
+@records_swiss_backend
 class GaSensitiveDegreeWriter(WriterBase):
     asset_id = 'ga_sensitive_degree'
     has_substeps = True
@@ -38,6 +40,6 @@ class GaSensitiveDegreeWriter(WriterBase):
         aya = step.key.removeprefix("ayanamsha_")
         rows = build_ga_sensitive_degree_substep(
             chart_id=ctx.config['chart_id'], build_id=ctx.build_id,
-            ayanamsha_id=aya, conn=ctx.db_conn,
+            ayanamsha_id=aya, conn=ctx.db_conn, birth_params=ctx.config["birth_params"],
         )
         return WriterResult(asset_id=self.asset_id, rows_inserted=rows)

@@ -312,29 +312,29 @@ def _is_near_nakshatra_boundary(long_deg: float) -> bool:
            deg_in_nak >= (NAK_SPAN_DEG - NAKSHATRA_BOUNDARY_ARCSEC / 3600.0)
 
 
+def _d9_longitude(long_deg: float) -> float:
+    """Project a sidereal longitude onto the continuous Navamsha circle.
+
+    Each 30-degree sign contains nine divisions of 3 degrees 20 minutes.
+    Expanding each division to 30 degrees and wrapping the result preserves
+    both the D9 sign and the degree within it. Four padas per nakshatra
+    do not impose a four-division limit within a zodiac sign.
+
+    The starting sign cycles through Aries, Capricorn, Libra and Cancer
+    as the D1 sign advances. This is the same cyclic convention used by
+    ga_vargas_writer._compute_d9_navamsa.
+    """
+    return ((long_deg % 360.0) * 9.0) % 360.0
+
+
 def _d9_sign(long_deg: float) -> str:
-    """Compute Navamsha (D9) sign for a given tropical-equivalent longitude."""
-    long_norm = long_deg % 360.0
-    sign_idx_0 = int(long_norm / 30.0)
-    deg_in_sign = long_norm - sign_idx_0 * 30.0
-    pada = int(deg_in_sign / PADA_SPAN_DEG)
-    pada = min(pada, 3)  # 0-based 0-3
+    """Return the zodiac sign containing the projected longitude.
 
-    # Navamsha sign calculation:
-    # Movable signs start from Aries (0), Fixed from Capricorn (9), Dual from Cancer (3)
-    movable_signs = [0, 3, 6, 9]   # Aries, Cancer, Libra, Capricorn
-    fixed_signs = [1, 4, 7, 10]    # Taurus, Leo, Scorpio, Aquarius
-    dual_signs = [2, 5, 8, 11]     # Gemini, Virgo, Sagittarius, Pisces
-
-    if sign_idx_0 in movable_signs:
-        start = 0  # Aries
-    elif sign_idx_0 in fixed_signs:
-        start = 9  # Capricorn
-    else:
-        start = 3  # Cancer
-
-    d9_idx = (start + pada) % 12
-    return SIGNS[d9_idx]
+    Karakamsa, Swamsa, sensitive padas and point-level Vargottama
+    flags must all follow the same projection.
+    """
+    longitude = _d9_longitude(long_deg)
+    return SIGNS[int(longitude / 30.0)]
 
 
 def _is_vargottama(long_deg: float) -> bool:
@@ -1415,8 +1415,8 @@ def _build_karakamsa_rows(
 
     # Karakamsa = D9 sign of AK
     d9_sign = _d9_sign(ak_long)
-    d9_sign_idx = SIGNS.index(d9_sign)
-    d9_long = d9_sign_idx * 30.0  # Approximate longitude at start of D9 sign
+    # Preserve the exact within-sign degree for the one-arcsecond fact.
+    d9_long = _d9_longitude(ak_long)
 
     rows = [
         _make_row("karakamsa_position", "KARAKAMSA", "sign",
