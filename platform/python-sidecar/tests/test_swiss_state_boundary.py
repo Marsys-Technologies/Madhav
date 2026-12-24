@@ -29,6 +29,7 @@ SWE_STATE_METHODS = {
     "set_topo",
     "set_jpl_file",
     "get_ayanamsa_ut",
+    "get_ayanamsa_ex_ut",
     "calc_ut",
     "houses",
     "houses_ex",
@@ -89,6 +90,7 @@ EXPECTED_OPERATION_OWNERS = {
     ("ga_writers/ga_sade_sati_writer.py", "_lookup_tara_bala_for_saturn_at"),
     ("ga_writers/ga_sade_sati_writer.py", "_saturn_sign_at_jd"),
     ("ga_writers/ga_sade_sati_writer.py", "_saturn_speed_at_jd"),
+    ("ga_writers/ga_sensitive_degree_writer.py", "_ayanamsha_offset_deg"),
     # Lane l3/gochara-autonomous-wp0-7 added _derive_ashtakavarga_prastara
     # (G-10 / ruling sheet M-7, N-21 testimony grade) already decorated with
     # @serialized_swiss_state; registered here as a compliant boundary owner.
@@ -346,6 +348,7 @@ def test_generated_inventory_is_exact_and_has_no_unresolved_live_owner():
             "    ephemeris.set_sid_mode(1)\n"
             "    return ephemeris.calc_ut(1, 0, 0)\n"
         ),
+        "def unsafe(swe):\n    return swe.get_ayanamsa_ex_ut(1, 2)\n",
         "def unsafe(swe):\n    swe.set_tid_acc(1)\n",
         (
             "from swisseph import set_sid_mode as select_mode, calc_ut as calculate\n"
