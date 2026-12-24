@@ -256,14 +256,14 @@ def compute_yogini(moon_sidereal_lon: float, birth_jd: float,
     """
     Compute Yogini dasha (MD level only).
 
-    Starting lord: based on Moon's nakshatra index.
-    Formula: nak_idx % 8 → yogini index.
+    Start (BPHS 46.195-199): add 3 to the birth nakshatra's number (Ashwini = 1) and divide
+    by 8; the remainder counts from Mangala, with 0 meaning Sankata.
     """
     nak_span = 360.0 / 27
     nak_idx = int(moon_sidereal_lon / nak_span)
-    yogini_start = nak_idx % 8
+    yogini_start = (nak_idx + 3) % 8  # zero-based form of (number + 3) mod 8
 
-    nak_progress = (moon_sidereal_lon % nak_span) / nak_span
+    nak_progress = (moon_sidereal_lon - nak_idx * nak_span) / nak_span
     starting_yogini = YOGINI_SEQUENCE[yogini_start]
     balance_years = starting_yogini[2] * (1.0 - nak_progress)
 

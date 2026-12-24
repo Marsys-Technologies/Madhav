@@ -165,6 +165,19 @@ YOGINI_SEQUENCE = [
 ]
 YOGINI_TOTAL_YEARS = 36
 
+# Which birth nakshatras (1-27, Ashwini = 1) open with each Yogini, per BPHS 46.195-199.
+# Written out star by star for `_verify_yogini`, which must not reuse the producer's formula.
+_YOGINI_OPENING_NAKSHATRAS: dict[str, tuple[int, ...]] = {
+    "Mangala":  (6, 14, 22),
+    "Pingala":  (7, 15, 23),
+    "Dhanya":   (8, 16, 24),
+    "Bhramari": (1, 9, 17, 25),
+    "Bhadrika": (2, 10, 18, 26),
+    "Ulka":     (3, 11, 19, 27),
+    "Siddha":   (4, 12, 20),
+    "Sankata":  (5, 13, 21),
+}
+
 # Ashtottari constants
 ASHTOTTARI_SEQUENCE = [
     ("Sun",     6),
@@ -974,9 +987,18 @@ def _apply_vimshottari_independent_verification(
     return stamped
 
 
-def _verify_yogini(rows: list[dict]) -> str:
+def _verify_yogini(
+    rows: list[dict],
+    moon_sid: float | None = None,
+    birth_jd: float | None = None,
+) -> str:
     """
-    Two-pass verification: yogini 8-cycle, sum=36y, lords in known sequence.
+    Check the Yogini level-1 ladder and halt the build (ValueError) if it is wrong.
+
+    Always: every lord is a known Yogini. Given the Moon and the birth time (as
+    `build_system` gives them), also: the Yoginis follow the classical order without gaps,
+    each complete period has its full length, and the period running at birth is the one
+    BPHS 46.195-199 assigns to the birth nakshatra, ending when its balance runs out.
     """
     l1_rows = [r for r in rows if r["level_n"] == 1]
     if not l1_rows:
@@ -987,7 +1009,64 @@ def _verify_yogini(rows: list[dict]) -> str:
         if row["lord_graha"] not in known_lords:
             raise ValueError(f"Yogini: unknown lord {row['lord_graha']!r}")
 
-    return UNVERIFIED_DEFAULT  # membership in the table the producer draws from: tautology, earns `single` (SS tier rule)
+    if (moon_sid is None) != (birth_jd is None):
+        raise ValueError("Yogini: the Moon's longitude and the birth time must be given together")
+    if moon_sid is not None and birth_jd is not None:
+        _check_yogini_ladder(l1_rows, moon_sid, birth_jd)
+
+    # The tier stays UNVERIFIED_DEFAULT even though the check above is real. The governed
+    # dasha reader refuses `classical_match` Yogini rows (read_tier_policy), so raising the
+    # tier here would hide level 1 from it. Change both together, or neither.
+    return UNVERIFIED_DEFAULT
+
+
+def _check_yogini_ladder(l1_rows: list[dict], moon_sid: float, birth_jd: float) -> None:
+    """Raise ValueError unless the level-1 periods are the classical ladder for this birth."""
+    tolerance = 1.0 / 1440.0  # one minute; stored instants are rounded to the second
+    order = [name for name, _, _ in YOGINI_SEQUENCE]
+    years = {name: float(y) for name, _, y in YOGINI_SEQUENCE}
+    ladder = sorted(
+        (
+            _datetime_to_jd(datetime.fromisoformat(row["start_iso"])),
+            _datetime_to_jd(datetime.fromisoformat(row["end_iso"])),
+            row["lord_graha"],
+        )
+        for row in l1_rows
+    )
+
+    for (_, prev_end, prev_lord), (start, _, lord) in zip(ladder, ladder[1:]):
+        due = order[(order.index(prev_lord) + 1) % len(order)]
+        if lord != due:
+            raise ValueError(f"Yogini: sequence broken, {prev_lord} is followed by {lord}, expected {due}")
+        if abs(start - prev_end) > tolerance:
+            raise ValueError(f"Yogini: gap or overlap between {prev_lord} and {lord}")
+    for start, end, lord in ladder[1:-1]:  # the first and last are clipped to the window
+        if abs((end - start) - _years_to_days(years[lord])) > tolerance:
+            raise ValueError(
+                f"Yogini: {lord} runs {(end - start) / _years_to_days(1.0):.4f} years, expected {years[lord]:.0f}"
+            )
+
+    position = moon_sid * 27.0 / 360.0
+    nakshatra = math.floor(position) + 1
+    first = next(name for name, stars in _YOGINI_OPENING_NAKSHATRAS.items() if nakshatra in stars)
+    balance_end = birth_jd + _years_to_days(years[first] * (nakshatra - position))
+    # The ladder repeats every 36 years, so a birth before the window is checked one or more
+    # cycles later. The extra day skips a period too short to be stored at the window's edge.
+    while balance_end < ladder[0][0] + 1.0:
+        balance_end += _years_to_days(YOGINI_TOTAL_YEARS)
+    balance_end = min(balance_end, ladder[-1][1])
+    if any(lord == first and abs(end - balance_end) <= tolerance for _, end, lord in ladder):
+        return
+
+    ending_then = next(lord for _, end, lord in ladder if end >= balance_end - tolerance)
+    if ending_then != first:
+        raise ValueError(
+            f"Yogini: {ending_then} is running at birth, expected {first} for nakshatra {nakshatra}"
+        )
+    raise ValueError(
+        f"Yogini: the balance of {first} at birth is wrong, expected "
+        f"{years[first] * (nakshatra - position):.4f} years for the Moon at {moon_sid:.4f}"
+    )
 
 
 def _verify_ashtottari(rows: list[dict]) -> str:
@@ -1611,6 +1690,10 @@ def compute_yogini_system(
     """
     Yogini dasha to Sukshma (level_n 1-4). Period deity = Yogini name.
     Window 1950-2100. 8-lord, 36y cycle.
+
+    Start (BPHS 46.195-199): add 3 to the birth nakshatra's number (Ashwini = 1) and divide
+    by 8; the remainder counts from Mangala, with 0 meaning Sankata. The part of that first
+    period already spent at birth is the part of the nakshatra the Moon has crossed.
     """
     import swisseph as swe
     min_jd = swe.julday(1950, 1, 1, 0.0)
@@ -1618,14 +1701,14 @@ def compute_yogini_system(
 
     nak_span = 360.0 / 27
     nak_idx_0 = int(moon_sid / nak_span)
-    yogini_start_idx = nak_idx_0 % 8
-    nak_progress = (moon_sid % nak_span) / nak_span
-    start_yogini = YOGINI_SEQUENCE[yogini_start_idx]
-    balance_years = start_yogini[2] * (1.0 - nak_progress)
+    yogini_start_idx = (nak_idx_0 + 3) % 8  # zero-based form of (number + 3) mod 8
+    nak_progress = (moon_sid - nak_idx_0 * nak_span) / nak_span
+    elapsed_years = YOGINI_SEQUENCE[yogini_start_idx][2] * nak_progress
 
-    # Backdate to cover 1950
+    # The period running at birth began before birth. Anchor the ladder on its true start,
+    # then step back whole cycles to cover 1950: every period below has its full length.
     cycle_days = _years_to_days(YOGINI_TOTAL_YEARS)
-    current_jd = birth_jd
+    current_jd = birth_jd - _years_to_days(elapsed_years)
     while current_jd > min_jd:
         current_jd -= cycle_days
 
@@ -1643,13 +1726,7 @@ def compute_yogini_system(
         for i in range(8):
             idx = (yogini_start_idx + i) % 8
             name, planet, years = YOGINI_SEQUENCE[idx]
-
-            if _cycle == 0 and i == 0:
-                # First period from current_jd — use full years (cycle-boundary-aligned)
-                actual_years = float(years)
-            else:
-                actual_years = float(years)
-
+            actual_years = float(years)
             md_end_jd = md_jd + _years_to_days(actual_years)
 
             if md_end_jd <= min_jd:
@@ -3358,7 +3435,7 @@ def build_system(
 
     elif system_id == "yogini":
         rows = compute_yogini_system(moon_sid, birth_jd, ayanamsha_id, chart_id, build_id)
-        verification = _verify_yogini(rows)
+        verification = _verify_yogini(rows, moon_sid, birth_jd)
 
     elif system_id == "ashtottari":
         rows = compute_ashtottari_system(moon_sid, birth_jd, ayanamsha_id, chart_id, build_id)
