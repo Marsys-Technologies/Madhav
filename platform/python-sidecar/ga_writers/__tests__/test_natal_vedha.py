@@ -33,11 +33,12 @@ def test_abhijit_overlay_preserves_ordinary_occupancy(degree, star):
     positions = _positions()
     positions["Sun"] = {"longitude_sidereal": degree,
                         "nakshatra": "Uttara Ashadha" if degree < 280 else "Shravana"}
-    data, text, citation, status = writer._natal_vedha_evidence(positions)
+    data, text, status = writer._natal_vedha_evidence(positions)
     assert status == SINGLE and data["comparisons"] == 36
     assert data["nakshatra_ids_28"]["Sun"] == star
     assert data["school_tag"] == "jatakabharanam_1935"
-    assert "1935" in citation and text.endswith("=" + str(len(data["pairs"])))
+    assert data["alignment_count"] == len(data["pairs"])
+    assert text == "natal_nakshatra_alignments_computed"
     assert positions["Sun"]["nakshatra"] != "Abhijit"
     assert len({(x["first"], x["second"]) for x in data["pairs"]}) == len(data["pairs"])
 
@@ -46,7 +47,7 @@ def test_abhijit_overlay_preserves_ordinary_occupancy(degree, star):
 def test_incomplete_or_contradictory_chart_stays_pending(bad):
     positions = _positions()
     positions["Sun"]["longitude_sidereal"] = bad
-    data, _, _, tier = writer._natal_vedha_evidence(positions)
+    data, _, tier = writer._natal_vedha_evidence(positions)
     assert tier == PENDING_W3_VERIFICATION
     assert "incomplete_reason" in data and "pairs" not in data
 
@@ -61,3 +62,4 @@ def test_no_alignments_measured_are_distinct_from_missing():
     assert data["pairs"] == [] and len(data["nakshatra_by_graha"]) == 9
     assert row["verification_pass_status"] == SINGLE
     assert row["fact_value_num"] is None
+    assert "Jatakabharanam (1935)" in row["citation_human"]

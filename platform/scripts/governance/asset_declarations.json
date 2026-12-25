@@ -16656,6 +16656,7 @@
        "not_applicable_or_intact",
        "detector_unavailable",
        "nakshatra_occupancy_recorded",
+       "natal_nakshatra_alignments_computed",
        "Aries",
        "Taurus",
        "Gemini",
@@ -16705,7 +16706,7 @@
        "Rahu",
        "Ketu"
       ],
-      "why": "the status words of the facet builders (fired / not_fired, kartari type, pushkara, gandanta, kranti direction, neecha-bhanga status, occupancy marker), the twelve sign names, the 27 yogi nakshatra names and the nine graha names of the sign / nakshatra lords (platform/python-sidecar/ga_writers/ga_sensitive_degree_writer.py:686, platform/python-sidecar/ga_writers/ga_sensitive_degree_writer.py:474)"
+      "why": "the status words of the facet builders (fired / not_fired, kartari type, pushkara, gandanta, kranti direction, neecha-bhanga status, occupancy or natal geometry marker), the twelve sign names, the 27 yogi nakshatra names and the nine graha names of the sign / nakshatra lords (platform/python-sidecar/ga_writers/ga_sensitive_degree_writer.py:686, platform/python-sidecar/ga_writers/ga_sensitive_degree_writer.py:474)"
      },
      {
       "column": "fact_value_jsonb",
@@ -16773,9 +16774,15 @@
        "beta_zero_ecliptic_point",
        "ga_yoga_writer.detect_neecha_bhanga",
        "detector_raised",
+       "jatakabharanam_1935",
+       "reference_nakshatra:28",
+       "natal_nakshatra_grid_geometry",
+       "inconsistent_or_missing_placement",
+       "across",
+       "diagonal",
        "tropical_longitude_unresolved"
       ],
-      "why": "the jsonb detail record of a facet: every string leaf is a sign, a gandanta zone, a nakshatra name, a graha name, a reason or reason code, a kartari type, a direction, the kranti latitude assumption word or the detector name (platform/python-sidecar/ga_writers/ga_sensitive_degree_writer.py:160, platform/python-sidecar/ga_writers/ga_sensitive_degree_writer.py:223, platform/python-sidecar/ga_writers/ga_sensitive_degree_writer.py:305); closed reason codes replaced the old exception text (platform/python-sidecar/ga_writers/ga_sensitive_degree_writer.py:93)"
+      "why": "the jsonb detail record of a facet: every string leaf is a sign, a gandanta zone, a nakshatra name, a graha name, a reason or reason code, a kartari type, a direction, a natal geometry source, basis or alignment axis, the kranti latitude assumption word or the detector name (platform/python-sidecar/ga_writers/ga_sensitive_degree_writer.py:160, platform/python-sidecar/ga_writers/ga_sensitive_degree_writer.py:223, platform/python-sidecar/ga_writers/ga_sensitive_degree_writer.py:305); closed reason codes replaced the old exception text (platform/python-sidecar/ga_writers/ga_sensitive_degree_writer.py:93)"
      },
      {
       "column": "unit",

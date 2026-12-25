@@ -789,16 +789,16 @@ def build_sensitive_degree_rows(
         rows.append(_row(chart_id, ayanamsha_id, build_id, "MOON", "khareshwara_64th_navamsa",
                          None, d64["sixtyfourth_navamsa_sign"], d64, KHARESHWARA_CITATION, now))
 
-    # 4. Natal star geometry only. Do not select a school for transit.
-    # Preserve the 27-fold names alongside the separate 28-star projection.
+    # 4. Preserve the ordinary 27-fold occupancy beside the separate natal
+    # projection. This source has no effect on transit school preferences.
     nak_occ = {g: rec.get("nakshatra") for g, rec in positions.items() if rec.get("nakshatra")}
     if nak_occ:
-        evidence, text, citation, tier = _natal_vedha_evidence(positions)
+        evidence, text, tier = _natal_vedha_evidence(positions)
         rows.append(_row(chart_id, ayanamsha_id, build_id, "CHART", "sarvatobhadra_vedha",
                          None, text, {"nakshatra_by_graha": nak_occ, **evidence},
-                         citation, now, provenance=tier))
-    # A partial input set remains pending. A completed geometry is a
-    # single computation, not a specialist certification or transit rule.
+                         "Jatakabharanam (1935), Sarvatobhadra pp. 179-181, vv. 1-8: "
+                         "natal star diagram. Abhijit interval from reference_nakshatra 28.",
+                         now, provenance=tier))
 
     return rows
 
@@ -910,20 +910,16 @@ def _natal_geometry(positions: dict) -> dict:
     return {
         "school_tag": "jatakabharanam_1935",
         "abhijit_reference": "reference_nakshatra:28",
-        "source": "Jatakabharanam 1935 pp.179-181, Sarvatobhadra vv.1-8",
+        "alignment_count": len(pairs),
         "basis": "natal_nakshatra_grid_geometry",
         "nakshatra_ids_28": stars, "comparisons": 36, "pairs": pairs,
     }
 
 
-def _natal_vedha_evidence(positions: dict) -> tuple[dict, str, str, str]:
+def _natal_vedha_evidence(positions: dict) -> tuple[dict, str, str]:
     try:
         geometry = _natal_geometry(positions)
-    except (ValueError, TypeError) as exc:
-        return ({"incomplete_reason": str(exc)}, "nakshatra_occupancy_recorded",
-                "Sarvatobhadra natal comparison pending: incomplete or inconsistent positions.",
-                PENDING_W3_VERIFICATION)
-    count = len(geometry["pairs"])
-    return (geometry, f"natal_nakshatra_alignments={count}",
-            f"Jatakabharanam (1935), Sarvatobhadra pp. 179-181, vv. 1-8: "
-            f"{count} natal star alignments in 36 pairs derived from the diagram.", SINGLE)
+    except (ValueError, TypeError):
+        return ({"incomplete_reason": "inconsistent_or_missing_placement"},
+                "nakshatra_occupancy_recorded", PENDING_W3_VERIFICATION)
+    return geometry, "natal_nakshatra_alignments_computed", SINGLE
