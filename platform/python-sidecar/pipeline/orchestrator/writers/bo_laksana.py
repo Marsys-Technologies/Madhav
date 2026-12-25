@@ -2636,11 +2636,11 @@ def _build_signal_row(
 
     # Epistemic jsonb
     epistemic_jsonb = {
-        "ranking_inputs": sal["ranking_inputs"],
         "tradition_agreement_state": "single",
         "epistemic_tier": vpass,
         "computation_vs_interpretation": "computation",
     }
+    epistemic_jsonb["ranking_inputs"] = sal["ranking_inputs"]
     if judged_value_num is not None:
         epistemic_jsonb["judged_valence"] = judged_value_num
     if subject_resolution is not None:
