@@ -87,6 +87,12 @@ class _FakeConn:
         if "FROM chart_divisionals" not in sql:
             return _Result()
         _chart, _aya, varga = params
+        if "'varga_ashtakavarga'" in sql:
+            from ga_writers.ga_vargas_writer import _build_ashtakavarga_rows
+
+            data = {g["name"]: {"sign_idx": g["sign_id"] - 1} for g in self._vargas[varga]}
+            rows = _build_ashtakavarga_rows(_chart, _aya, BUILD, int(varga[1:]), varga, data)
+            return _Result((r["graha"], r["house"], r["fact_value_num"]) for r in rows)
         out = []
         for g in self._vargas.get(varga, []):
             code = _SUBJECT.get(g["name"])
