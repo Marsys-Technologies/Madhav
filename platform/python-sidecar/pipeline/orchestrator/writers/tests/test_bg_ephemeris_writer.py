@@ -26,6 +26,9 @@ class _Connection:
 
 def test_writer_fails_closed_when_swisseph_is_unavailable(monkeypatch):
     """Removing the required compute dependency must mark the build failed."""
+    # Cache the constants module before simulating the writer dependency failure,
+    # as in a loaded worker. Otherwise its own module-level import fails first.
+    from brahmagyan import l0_ephemeris  # noqa: F401
     monkeypatch.setitem(sys.modules, "swisseph", None)
 
     with pytest.raises(RuntimeError, match="requires pyswisseph"):
@@ -54,13 +57,13 @@ def test_writer_fails_closed_when_pinned_ephemeris_corpus_is_missing(monkeypatch
 def test_writer_propagates_partial_computation_failure(monkeypatch):
     """A compute failure after the writer starts must escape for rollback."""
     from brahmagyan import l0_ephemeris
-    from pipeline.orchestrator.writers import bg_sky_calendar
+    from brahmagyan import ephemeris_file_contract
 
     fake_swe = SimpleNamespace()
     monkeypatch.setitem(sys.modules, "swisseph", fake_swe)
     monkeypatch.setattr(l0_ephemeris, "_resolve_ephe_path", lambda: "/verified/se1")
-    monkeypatch.setattr(bg_sky_calendar, "_require_swiss_file_backend", lambda *_args: None)
-    monkeypatch.setattr(bg_sky_calendar, "_require_pinned_ephemeris_files", lambda *_args: None)
+    monkeypatch.setattr(ephemeris_file_contract, "require_swiss_file_backend", lambda *_args: None)
+    monkeypatch.setattr(ephemeris_file_contract, "require_pinned_ephemeris_files", lambda *_args: None)
     monkeypatch.setattr(
         l0_ephemeris,
         "_compute_positions_for_date",
@@ -78,7 +81,7 @@ def test_writer_propagates_partial_computation_failure(monkeypatch):
 def test_writer_repairs_stale_rows_on_natural_key_conflict(monkeypatch):
     """A rerun must converge semantic columns, not preserve a stale row."""
     from brahmagyan import l0_ephemeris
-    from pipeline.orchestrator.writers import bg_sky_calendar
+    from brahmagyan import ephemeris_file_contract
 
     class RecordingCursor:
         rowcount = 1
@@ -106,8 +109,8 @@ def test_writer_repairs_stale_rows_on_natural_key_conflict(monkeypatch):
     monkeypatch.setattr(l0_ephemeris, "BUILD_START", date(2026, 8, 26))
     monkeypatch.setattr(l0_ephemeris, "BUILD_END", date(2026, 8, 26))
     monkeypatch.setattr(l0_ephemeris, "_resolve_ephe_path", lambda: "/verified/se1")
-    monkeypatch.setattr(bg_sky_calendar, "_require_swiss_file_backend", lambda *_args: None)
-    monkeypatch.setattr(bg_sky_calendar, "_require_pinned_ephemeris_files", lambda *_args: None)
+    monkeypatch.setattr(ephemeris_file_contract, "require_swiss_file_backend", lambda *_args: None)
+    monkeypatch.setattr(ephemeris_file_contract, "require_pinned_ephemeris_files", lambda *_args: None)
     monkeypatch.setattr(
         l0_ephemeris,
         "_compute_positions_for_date",

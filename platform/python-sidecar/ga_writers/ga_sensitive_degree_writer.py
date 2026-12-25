@@ -22,8 +22,8 @@ Facets computed (each by its CLASSICAL rule, cited — CLAUDE.md §B.10, no inve
   3. kartari             — papa-/shubha-kartari (hemming): malefics/benefics in the 2nd
                            and 12th bhava FROM the graha (classical kartari yoga).
   4. sarvatobhadra_vedha — natal nakshatra vedha in the Sarvatobhadra Chakra: a graha
-                           receiving vedha from another graha's nakshatra (Prasna Marga /
-                           SBC vedha geometry — rekha/kona/vithi vedha).
+                           receiving vedha from another graha's nakshatra (Jatakabharanam,
+                           1935 edition, pp. 179–181, natal star alignments only).
   5. khareshwara         — 22nd drekkana (from Lagna) + 64th navamsa (from Moon), the two
                            classical maraka/trik markers (BPHS; "khara" = 64th navamsa).
   6. pushkara            — pushkara-navamsa (3°20' auspicious arc per sign) + pushkara-bhaga
@@ -789,17 +789,17 @@ def build_sensitive_degree_rows(
         rows.append(_row(chart_id, ayanamsha_id, build_id, "MOON", "khareshwara_64th_navamsa",
                          None, d64["sixtyfourth_navamsa_sign"], d64, KHARESHWARA_CITATION, now))
 
-    # 4. sarvatobhadra_vedha — natal nakshatra occupancy evidence (chart-level).
-    # The full 28-nakshatra SBC rekha/kona/vithi vedha table is not in L1; rather than
-    # hand-recall it (B.10), emit natal nakshatra occupancy for the W3 jyotish-domain
-    # verifier to grade against the SBC geometry.
+    # 4. Natal star geometry only. Do not select a school for transit.
+    # Preserve the 27-fold names alongside the separate 28-star projection.
     nak_occ = {g: rec.get("nakshatra") for g, rec in positions.items() if rec.get("nakshatra")}
     if nak_occ:
+        evidence, text, citation, tier = _natal_vedha_evidence(positions)
         rows.append(_row(chart_id, ayanamsha_id, build_id, "CHART", "sarvatobhadra_vedha",
-                         None, "nakshatra_occupancy_recorded", {"nakshatra_by_graha": nak_occ},
-                         "Sarvatobhadra Chakra vedha (Prasna Marga): natal nakshatra occupancy "
-                         "recorded; full rekha/kona/vithi vedha adjudicated at W3.", now,
-                         provenance=PENDING_W3_VERIFICATION))
+                         None, text, {"nakshatra_by_graha": nak_occ, **evidence},
+                         citation, now, provenance=tier))
+    # A partial input set remains pending. A completed geometry is a
+    # single computation, not a specialist certification or transit rule.
+
     return rows
 
 
@@ -848,6 +848,8 @@ def build_ga_sensitive_degree_substep(
               fact_value_text = EXCLUDED.fact_value_text,
               fact_value_num  = EXCLUDED.fact_value_num,
               fact_value_jsonb= EXCLUDED.fact_value_jsonb,
+              verification_pass_status = EXCLUDED.verification_pass_status,
+              source_calculation = EXCLUDED.source_calculation,
               citation_human  = EXCLUDED.citation_human,
               computed_at     = EXCLUDED.computed_at
             """,
@@ -857,3 +859,71 @@ def build_ga_sensitive_degree_substep(
     logger.info("[ga_sensitive_degree] chart=%s aya=%s inserted %d rows",
                 chart_id, ayanamsha_id, inserted)
     return inserted
+
+
+# Jatakabharanam (1935) pp. 179–181, Sarvatobhadra vv. 1–8. The corners
+# are not stars. Vv. 4–6 supply worked examples, v. 7 extends the method.
+# These are geometric inferences, not individually attested pair rulings.
+# One-based L0 IDs, top/right/bottom/left in reading order on the diagram.
+_VEDHA_CELLS = {
+    **{i: (0, col) for col, i in enumerate((3, 4, 5, 6, 7, 8, 9), 1)},
+    **{i: (row, 8) for row, i in enumerate((10, 11, 12, 13, 14, 15, 16), 1)},
+    **{i: (8, col) for col, i in enumerate((22, 28, 21, 20, 19, 18, 17), 1)},
+    **{i: (row, 0) for row, i in enumerate((2, 1, 27, 26, 25, 24, 23), 1)},
+}
+
+
+def _vedha_line(left: int, right: int) -> str | None:
+    a, b = _VEDHA_CELLS[left], _VEDHA_CELLS[right]
+    dr, dc = abs(a[0] - b[0]), abs(a[1] - b[1])
+    if dr == dc and dr:
+        return "diagonal"
+    if (dr, dc) in ((8, 0), (0, 8)):
+        return "across"
+    return None
+
+
+def _natal_geometry(positions: dict) -> dict:
+    """Return the 36 unordered comparisons. Never convert missing data into no hits."""
+    from itertools import combinations
+    from brahmagyan.nakshatra_vocabulary import nakshatra_index
+    from brahmagyan.l0_nakshatra import NAKSHATRAS_ENRICHED
+    abhijit = NAKSHATRAS_ENRICHED[27]
+    bodies = NINE_GRAHAS
+    stars = {}
+    for body in bodies:
+        point = positions.get(body) or {}
+        degree = point.get("longitude_sidereal")
+        if degree is None or not math.isfinite(degree) or not 0 <= degree < 360:
+            raise ValueError(f"Missing or invalid longitude for {body}")
+        star = nakshatra_index(point.get("nakshatra"))
+        if star != int(degree * 27 / 360) + 1:
+            raise ValueError(f"Inconsistent natal nakshatra for {body}")
+        if abhijit["start_longitude"] <= degree < abhijit["end_longitude"]:
+            star = 28
+        stars[body] = star
+    pairs = []
+    for a, b in combinations(bodies, 2):
+        axis = _vedha_line(stars[a], stars[b])
+        if axis:
+            pairs.append(dict(first=a, second=b, axis=axis))
+    return {
+        "school_tag": "jatakabharanam_1935",
+        "abhijit_reference": "reference_nakshatra:28",
+        "source": "Jatakabharanam 1935 pp.179-181, Sarvatobhadra vv.1-8",
+        "basis": "natal_nakshatra_grid_geometry",
+        "nakshatra_ids_28": stars, "comparisons": 36, "pairs": pairs,
+    }
+
+
+def _natal_vedha_evidence(positions: dict) -> tuple[dict, str, str, str]:
+    try:
+        geometry = _natal_geometry(positions)
+    except (ValueError, TypeError) as exc:
+        return ({"incomplete_reason": str(exc)}, "nakshatra_occupancy_recorded",
+                "Sarvatobhadra natal comparison pending: incomplete or inconsistent positions.",
+                PENDING_W3_VERIFICATION)
+    count = len(geometry["pairs"])
+    return (geometry, f"natal_nakshatra_alignments={count}",
+            f"Jatakabharanam (1935), Sarvatobhadra pp. 179-181, vv. 1-8: "
+            f"{count} natal star alignments in 36 pairs derived from the diagram.", SINGLE)
