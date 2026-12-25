@@ -2064,10 +2064,10 @@ def _make_aggregate_fact_row(members: list[dict], varga: str | None) -> dict:
     rollup signal whose constituent_facts_array references every member fact_id
     (full L1 traceability preserved — nothing is dropped, only de-flooded).
 
-    The synthetic row's own fact_id is the first member's (a real chart_facts row,
-    so it resolves); every member id is carried in constituent_facts_array.
+    Use a stable citation anchor. No member's planet or house owns the group.
     """
-    first = dict(members[0])
+    members = sorted(members, key=_fact_natural_key)
+    first = dict(members[0], fact_subject=None, citation_human=None)
     member_ids = [str(m["fact_id"]) for m in members if m.get("fact_id")]
     sample_keys = sorted({str(m.get("fact_key") or "") for m in members})[:8]
     varga_label = varga or "all"

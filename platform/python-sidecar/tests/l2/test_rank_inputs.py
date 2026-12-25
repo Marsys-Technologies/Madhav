@@ -102,3 +102,33 @@ def test_no_value_rows_are_visible_but_do_not_take_a_rank():
     )
     assert not sal["salience_inputs_complete"]
     assert sal["ranking_inputs"]["status"] == "excluded_no_value"
+
+@pytest.mark.parametrize("category", sorted(writer._FLOOD_PRONE_FAMILIES))
+def test_aggregate_cites_all_members_but_never_borrows_the_first_planet(category):
+    members = [
+        dict(fact_subject="D9_" + ("MAR" if i % 2 else "RAH_MEAN"),
+             fact_category=category, fact_key=f"house_{i}",
+             fact_value_jsonb={"varga": "D9", "house": 7},
+             fact_id=f"id{i}", ayanamsha_id="frame", citation_human=f"member {i}")
+        for i in range(1, 15)
+    ]
+    def build(rows):
+        passthrough, [group] = writer._partition_flood(rows)
+        assert not passthrough
+        assert group["citation_human"] is None
+        return writer._build_signal_row(
+            group, "chart", "build", {"MAR": 1.5}, {"MAR": "own"},
+            {("MAR", "D9", 7): 6}, "now", vargottama_lookup={"MAR": 0.25},
+            argala_lookup={("D9", 7): -0.1}, houses={("D9", "MAR"): 7},
+        )
+
+    direct, reverse = build(members), build(list(reversed(members)))
+    for row in (direct, reverse):
+        assert set(row["constituent_facts_array"]) == {m["fact_id"] for m in members}
+        assert "graha" not in json.loads(row["configuration_jsonb"])
+        assert _inputs(row)["status"] == "no_single_graha_resolved"
+        assert _inputs(row)["graha"] is _inputs(row)["house"] is None
+        assert row["salience_inputs_complete"] is False
+        assert row["argala_modifier"] is row["ashtakavarga_support_multiplier"] is None
+    for field in ("computed_salience", "configuration_jsonb", "constituent_facts_array"):
+        assert direct[field] == reverse[field]
