@@ -399,6 +399,8 @@ class _Cur:
 
 class _FakeConn:
     def execute(self, sql, params=None):
+        if "varga_ashtakavarga" in sql:
+            return _Cur(_house_grid())
         return _Cur([])
 
     def cursor(self, *a, **k):
@@ -452,3 +454,32 @@ def test_build_halts_when_a_verifier_raises(monkeypatch):
         raise W.TwoPassVerificationError("forced")
     with pytest.raises(W.TwoPassVerificationError):
         _run_build(monkeypatch, av_stub=boom)
+
+
+def _house_grid():
+    planets = ("Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn")
+    cells = [(g, h, 4 + int(g == "Sun" and h == 1)) for g in planets for h in range(1, 13)]
+    return cells + [("SARVA", h, 28 + int(h == 1)) for h in range(1, 13)]
+
+
+@pytest.mark.parametrize("error", ["missing", "duplicate", "336", "fraction"])
+def test_divisional_grid_rejects_invalid_evidence(error, monkeypatch):
+    cells = _house_grid()
+    if error == "336":
+        cells[0], cells[-12] = ("Sun", 1, 4), ("SARVA", 1, 28)
+    elif error == "missing":
+        cells.pop()
+    elif error == "duplicate":
+        cells.append(cells[0])
+    else:
+        cells[0] = ("Sun", 1, 5.5)
+    monkeypatch.setattr(_FakeConn, "execute", lambda *args: _Cur(cells))
+    with pytest.raises((ValueError, W.TwoPassVerificationError)):
+        W._derive_ashtakavarga_for_varga(_FakeConn(), CID, AY, "D9")
+
+
+def test_divisional_grid_uses_house_independent_of_row_order(monkeypatch):
+    monkeypatch.setattr(_FakeConn, "execute", lambda *args: _Cur(list(reversed(_house_grid()))))
+    grid = W._derive_ashtakavarga_for_varga(_FakeConn(), CID, AY, "D9")
+    assert grid["Sun"] == [5] + [4] * 11
+    assert sum(grid["SARVA"]) == 337

@@ -53,7 +53,7 @@ from brahmagyan.graha_vocabulary import graha_subject_code, norm_graha, to_title
 from . import WriterBase, ContextSpec, WriterResult, SubStep, register
 from bodha_writers.data_plane_contracts import l2_producer
 from bodha_writers.formulas import (
-    salience_formula_v2,
+    salience_formula_v2, EXCLUDED_NO_VALUE_STATUSES,
     SalienceInputsV2,
     VERIFICATION_RESCALE,
     DIGNITY_SCORE as _FML_DIGNITY_SCORE,
@@ -1015,7 +1015,9 @@ def _build_strength_lookup(conn: Any, chart_id: str, ayanamsha_id: str) -> dict[
             continue
         if graha in lookup:
             continue  # deterministic first-seen-per-graha under the stable ORDER BY
-        ratio = float(r.get("fact_value_num") or 0.0)
+        if r.get("fact_value_num") is None:
+            continue
+        ratio = float(r["fact_value_num"])
         # ratio is already actual_rupa / required_rupa, both L1 facts (§N.5);
         # clamp at 2.0 (2× classical minimum) to bound the salience multiplier.
         lookup[graha] = min(ratio, 2.0)
@@ -1053,63 +1055,40 @@ def _build_dignity_lookup(conn: Any, chart_id: str, ayanamsha_id: str) -> dict[s
 
 
 def _build_av_lookup(
-    conn: Any, chart_id: str, ayanamsha_id: str
+    conn: Any, chart_id: str, ayanamsha_id: str,
+    sign_houses: dict[tuple[str, int], int] | None = None,
 ) -> dict[tuple[str, str, int], int]:
-    """(graha, varga, house) → BHINNA ashtakavarga bindus, 0..8.
+    """BHINNA 0..8 for the exact varga and house, including D1.
 
-    NIRMANA L2-W3 (D-SALIENCE, M-01). Two prior fixes of this lookup each corrected
-    a real defect and each left the multiplier constant:
-
-      * the original read ashtakavarga_pinda_sarva with fact_key='total' (graha
-        totals, no house dimension), failed to parse a house, and defaulted every
-        signal to house 1;
-      * the B2-fix corrected the house dimension by switching to
-        fact_subject='SARVA-HOUSE_N' — but SARVA is the seven-graha SUM, measured
-        23–33 per house on this chart, while formulas._av_multiplier's buckets
-        (7/5/3/1) are BHINNA scale, 0..8. So every row landed in the >=7 bucket and
-        ashtakavarga_support_multiplier was 1.15 on 149,375 of 150,150 rows.
-
-    The defect survived its own repair because the fix addressed the dimension and
-    not the scale. Correct source: ashtakavarga_bindu_per_varga —
-    fact_subject='<GRAHA>-HOUSE_<n>', fact_key='<varga>', fact_value_num = that
-    graha's own bindus in that house, 0..8. Also the classically correct reading:
-    AV support for a signal about Saturn is Saturn's bindus, not the undifferentiated
-    sarva total.
-
-    Rahu/Ketu carry no bhinnashtakavarga (standard Parashari), so signals about them
-    resolve to no entry and store an honest NULL multiplier rather than a bucket.
-
-    DISTINCT ON + total ORDER BY, here and in the two sibling lookups below: the read
-    must not depend on which row the planner happens to return. These facts are 1:1
-    per (subject, key) within an ayanamsha today (measured 1,344 rows / 1,344 distinct
-    keys on the canonical chart), but that is a write-path property, not a read-time
-    guarantee across build_id generations — which is exactly the scope caveat
-    CLAUDE.md §N.7 item 2 records about the fact-category pin lint.
+    ga_vargas stores the house and the sign separately. D1's legacy
+    ashtakavarga_bindu -HOUSE_ suffix is an absolute sign. The partial
+    per-varga projection also omits D1 and fourteen other divisions.
+    Never feed a SARVA total to the individual-graha multiplier.
     """
     rows = _fetch_dict(conn,
-        """SELECT DISTINCT ON (fact_subject, fact_key)
-                  fact_subject, fact_key, fact_value_num
-             FROM chart_facts
+        """SELECT split_part(fact_subject, '.', 2) || '-HOUSE_' || house AS fact_subject,
+                  varga AS fact_key, fact_value_num, sign_number
+             FROM chart_divisionals
             WHERE chart_id=%s AND ayanamsha_id=%s
-              AND fact_category='ashtakavarga_bindu_per_varga'
-            ORDER BY fact_subject, fact_key, computed_at DESC, build_id DESC""",
+              AND fact_category='varga_ashtakavarga' AND fact_key='bindus'
+              AND graha <> 'SARVA'""",
         [chart_id, ayanamsha_id])
     lookup: dict[tuple[str, str, int], int] = {}
     for r in rows:
-        subject = str(r.get("fact_subject") or "")
-        varga = str(r.get("fact_key") or "").strip()
+        graha, _, token = str(r.get("fact_subject") or "").partition("-HOUSE_")
+        house = _house_number(token)
+        varga = r.get("fact_key")
         value = r.get("fact_value_num")
-        if "-HOUSE_" not in subject or not varga or value is None:
+        if not house or not varga or graha not in _SHORT_TO_LONG or value not in range(9):
             continue
-        graha, _, house_tok = subject.partition("-HOUSE_")
-        try:
-            house = int(house_tok)
-        except ValueError:
-            continue
-        # No `or <default>`: an unparseable/absent bindu count must stay absent.
-        # `int(x or 28)` was the prior form, and 28 is >= 7 — the most favourable
-        # bucket in the table (CLAUDE.md §N.7 item 6).
-        lookup[(graha.strip(), varga, house)] = int(value)
+        key = graha, varga, house
+        if key in lookup:
+            raise ValueError(f"Duplicate bhinna cell {key}")
+        lookup[key] = int(value)
+        sign = r.get("sign_number")
+        if sign_houses is not None and sign in range(1, 13):
+            if sign_houses.setdefault((varga, sign), house) != house:
+                raise ValueError(f"Conflicting divisional houses for {varga} sign {sign}")
     return lookup
 
 
@@ -1637,6 +1616,12 @@ def _resolve_position_subject(
         if graha:
             return graha, house, "karaka_value_text"
 
+    # An actual planet subject outranks a sign lord inferred from the value.
+    # For example, a Sun position in Taurus still describes the Sun.
+    graha = _graha_key_from_subject(str(fact_subject or ""))
+    if graha in _SHORT_TO_LONG:
+        return graha, house, "fact_subject_parse"
+
     # 3. sign/rashi name present -> classical sign lord (deterministic classical
     #    fact, not a fabrication) for special_lagna / arudha_pada / kp_* facts.
     sign = fvj.get("sign") or fvj.get("rashi")
@@ -1649,11 +1634,6 @@ def _resolve_position_subject(
         lord = _SIGN_LORD.get(str(sign).strip().lower())
         if lord:
             return lord, house, "sign_lord"
-
-    # 4. fall back to parsing fact_subject itself (e.g. 'D1_SUN', 'SUN-HOUSE_7').
-    graha = _graha_key_from_subject(str(fact_subject or ""))
-    if graha and (graha in _LONG_TO_SHORT.values() or graha.upper() in _LONG_TO_SHORT):
-        return graha, house, "fact_subject_parse"
 
     return None, house, None
 
@@ -2202,6 +2182,9 @@ def _compute_salience(
     varga_id: str = "D1",
     vargottama_lookup: dict[str, float] | None = None,
     argala_lookup: dict[tuple[str, int], float] | None = None,
+    houses: dict[tuple[str, str], int] | None = None,
+    sign_houses: dict[tuple[str, int], int] | None = None,
+    karakas: dict[tuple[str, str], str] | None = None,
 ) -> dict:
     """Compute salience_formula_v2 inputs from L1 data (BA-P3B formula upgrade).
 
@@ -2213,16 +2196,13 @@ def _compute_salience(
     tier = str(fact_row.get("verification_pass_status") or "documented_approximation")
     fact_cat = str(fact_row.get("fact_category") or "")
 
-    # Graha: prefer explicit tags, then fact_subject
-    primary_graha = (tags.get("graha") or tags.get("primary_graha")
-                     or tags.get("lord") or tags.get("body")
-                     or _graha_key_from_subject(str(fact_row.get("fact_subject") or "")))
-
-    house_num_raw = (tags.get("house") or tags.get("house_number") or tags.get("bhava"))
-    try:
-        house_num = int(house_num_raw) if house_num_raw is not None else 2
-    except (TypeError, ValueError):
-        house_num = 2
+    if fact_cat == "karaka_chara_position":
+        holder = (karakas or {}).get((fact_row.get("formula_id"), fact_row.get("fact_subject")))
+        if holder:
+            tags = {**tags, "graha": holder}
+    primary_graha, house_num, house_basis = _ranking_subject(
+        fact_row, tags, varga_id, houses or {}, sign_houses or {},
+    )
 
     shadbala_raw = strength_lookup.get(primary_graha or "", None) if primary_graha else None
     shadbala_norm = shadbala_raw if shadbala_raw is not None else 1.0
@@ -2279,8 +2259,10 @@ def _compute_salience(
     # absent from _INSERT_SQL), so its stored `false` on every production row was the
     # column default, not a measurement.
     inputs_complete = (
-        primary_graha is not None
-        and house_num_raw is not None
+        primary_graha is not None and canonical(tier) not in EXCLUDED_NO_VALUE_STATUSES
+        and house_num is not None
+        and primary_graha in dignity_lookup
+        and dignity_state in _FML_DIGNITY_SCORE
         and shadbala_raw is not None
         and bindus_raw is not None
         and vargottama_amp is not None
@@ -2323,6 +2305,14 @@ def _compute_salience(
         inputs_complete=inputs_complete,
     )
     result = salience_formula_v2(inp)
+    result["ranking_inputs"] = {
+        "status": _ranking_status(result, primary_graha),
+        "graha": primary_graha, "varga": varga_id, "house": house_num,
+        "house_basis": house_basis if house_num is not None else None,
+        "bhinna": bindus_raw, "shadbala": shadbala_raw,
+        "dignity": dignity_lookup.get(primary_graha),
+        "vargottama": vargottama_amp, "argala": argala_mod,
+    }
     # Add legacy decomposition keys for backward compat with downstream readers
     result["orb_tightness"] = round(orb, 6)
     result["shadbala_norm"] = round(min(shadbala_norm, 2.0), 6)
@@ -2372,6 +2362,9 @@ def _build_signal_row(
     vichara_valence_lookup: dict[tuple[str, str, str], dict] | None = None,
     vargottama_lookup: dict[str, float] | None = None,
     argala_lookup: dict[tuple[str, int], float] | None = None,
+    houses: dict[tuple[str, str], int] | None = None,
+    sign_houses: dict[tuple[str, int], int] | None = None,
+    karakas: dict[tuple[str, str], str] | None = None,
 ) -> dict:
     fact_id  = str(fact_row.get("fact_id", ""))
     fact_cat = _required_fact_text(fact_row, "fact_category")
@@ -2478,6 +2471,11 @@ def _build_signal_row(
     # Fact kind, valence, varga_id, tradition
     fact_kind  = _infer_fact_kind(fact_cat)
     varga_id   = _extract_varga_id(fact_key, fvj)
+    prefix = re.match(r"^(D[1-9][0-9]*)_", _subject)
+    if prefix:
+        if varga_id and varga_id != prefix[1]:
+            raise ValueError(f"Conflicting divisions for {fact_cat}/{_subject}")
+        varga_id = prefix[1]
     tradition  = _infer_tradition(fact_cat, sc)
 
     # Night-1 Lane 4 (Change 5, CR-76/77 AMENDED): position-class subject
@@ -2581,7 +2579,7 @@ def _build_signal_row(
         functional_context=1.0,
         varga_id=varga_id or "D1",
         vargottama_lookup=vargottama_lookup,
-        argala_lookup=argala_lookup,
+        argala_lookup=argala_lookup, houses=houses, sign_houses=sign_houses, karakas=karakas,
     )
     computed_salience = sal["computed_salience"]
 
@@ -2638,6 +2636,7 @@ def _build_signal_row(
 
     # Epistemic jsonb
     epistemic_jsonb = {
+        "ranking_inputs": sal["ranking_inputs"],
         "tradition_agreement_state": "single",
         "epistemic_tier": vpass,
         "computation_vs_interpretation": "computation",
@@ -2727,14 +2726,14 @@ def _build_signal_row(
         "ashtakavarga_support_multiplier":          sal["ashtakavarga_support_multiplier"],
         "aspect_modifier":                          None,
         "vargottama_amplification":                 sal["vargottama_amplification"],
-        "argala_modifier":                          None,
+        "argala_modifier":                          sal["argala_modifier"],
         "neechabhanga_modifier":                    sal["neechabhanga_modifier"],
         "cancellation_modifier":                    sal["cancellation_modifier"],
         "computed_salience":                        computed_salience,
         "salience_formula_version":                 sal["salience_formula_version"],
         "salience_confidence_interval_jsonb":       None,
         # ── Salience v2 new columns (migration 393) ───────────────────────────
-        "salience_inputs_complete":                 sal.get("salience_inputs_complete", True),
+        "salience_inputs_complete":                 sal["salience_inputs_complete"],
         "present_but_enfeebled":                    sal.get("present_but_enfeebled", False),
         "class_prior":                              sal.get("class_prior", 1.0),
         "verification_rescale":                     sal.get("verification_rescale"),
@@ -3614,7 +3613,8 @@ class BoLaksanaWriter(WriterBase):
         # Build L1 lookup dicts for salience inputs
         strength_lookup = _build_strength_lookup(conn, chart_id, ayanamsha)
         dignity_lookup  = _build_dignity_lookup(conn, chart_id, ayanamsha)
-        av_lookup       = _build_av_lookup(conn, chart_id, ayanamsha)
+        sign_houses: dict[tuple[str, int], int] = {}
+        av_lookup = _build_av_lookup(conn, chart_id, ayanamsha, sign_houses)
         # NIRMANA L2-W3 (D-SALIENCE): the L1 authorities for the two static terms
         # that previously read jsonb keys absent from every fact in the chart.
         vargottama_lookup = _build_vargottama_lookup(conn, chart_id, ayanamsha)
@@ -3636,6 +3636,8 @@ class BoLaksanaWriter(WriterBase):
         # ayanamsha sub-step processes them exactly once (previously they were
         # included via IN (%s, 'INVARIANT') → 5× duplicate signals).
         fact_rows = _fetch_all_facts(conn, chart_id, ayanamsha)
+        houses = _ranking_houses(fact_rows, ayanamsha)
+        karakas = _ranking_karakas(fact_rows, ayanamsha)
         invariant_rows = _fetch_invariant_facts(conn, chart_id)
         fact_rows, _invariant_folded = _merge_invariant_shadowed_duplicates(
             fact_rows, invariant_rows)
@@ -3687,7 +3689,7 @@ class BoLaksanaWriter(WriterBase):
                     ratification_lookup=ratification_lookup,
                     vichara_valence_lookup=vichara_valence_lookup,
                     vargottama_lookup=vargottama_lookup,
-                    argala_lookup=argala_lookup,
+                    argala_lookup=argala_lookup, houses=houses, sign_houses=sign_houses, karakas=karakas,
                 )
                 signal_rows.append(row)
             except Exception as exc:
@@ -3749,14 +3751,15 @@ class BoLaksanaWriter(WriterBase):
         # Post-processing: rank + normalize + in-class percentile — all computed in
         # memory on the row dicts BEFORE the insert, so salience_pctl_in_class is
         # written in the single INSERT pass (no separate post-insert UPDATE).
-        _set_top_k_ranks(signal_rows)
-        _normalize_by_chart_max(signal_rows)
-        _set_salience_pctl_in_class(signal_rows)
+        rankable = _ranking_population(signal_rows)
+        _set_top_k_ranks(rankable)
+        _normalize_by_chart_max(rankable)
+        _set_salience_pctl_in_class(rankable)
 
         # Night-1 Lane 4 — Change 2 (CR-82→CR-65): percentile-based signature_tier,
         # replacing the old per-row varga ceiling (flood-rollup ceiling still applies,
         # stashed per-row as "_tier_ceiling" and consumed/popped here).
-        _assign_tiers_by_percentile(signal_rows)
+        _assign_tiers_by_percentile(rankable)
 
         # DP-SD-015: the accepted source package does not qualify the Bhāvat
         # doctrinal derivation. The legacy signal class remains in this writer's
@@ -4259,3 +4262,95 @@ def _compose_graha_name(raw: Any) -> Any:
         return to_title(graha_subject_code(raw))
     except ValueError:
         return raw
+
+
+def _house_number(raw: Any) -> int | None:
+    """Reject bools, fractional numbers, non-numeric tokens and out-of-range houses."""
+    return int(raw) if re.fullmatch(r"0?[1-9]|1[0-2]", str(raw)) else None
+
+
+def _ranking_houses(facts: list[dict], frame: str) -> dict[tuple[str, str], int]:
+    """Index the actual placements before flood aggregation, scoped by the caller to one chart."""
+    result: dict[tuple[str, str], int] = {}
+    for row in facts:
+        if (row.get("fact_category") != "graha_dignity_per_varga"
+                or row.get("fact_key") != "dignity_state" or row.get("ayanamsha_id") != frame):
+            continue
+        data = row.get("fact_value_jsonb") or {}
+        varga, _, graha = str(row.get("fact_subject")).partition("_")
+        if not isinstance(data, dict) or data.get("varga") != varga or graha not in _SHORT_TO_LONG:
+            continue
+        house = _house_number(data.get("house"))
+        if house and result.setdefault((varga, graha), house) != house:
+            raise ValueError(f"Conflicting graha placement for {varga}/{graha}")
+    return result
+
+
+def _ranking_subject(row, tags, varga, houses, sign_houses):
+    """Resolve a single actor and the house measured by the signal.
+
+    An explicit grid cell ranks that cell. A placement uses the actor's
+    occupied house, never the target of its aspect or the house it owns.
+    A sign matrix or a symmetric pair does not imply a primary planet.
+    """
+    subject = str(row.get("fact_subject") or "").removeprefix(varga + "_")
+    category = row.get("fact_category")
+    cell = re.fullmatch(r"([A-Z_]+?)(?:-HOUSE_|_IN_HOUSE_)(\d+)", subject)
+    sign = re.fullmatch(r"(?:([A-Z_]+)(?:-CONTRIBUTOR_[A-Z_]+)?-)?SIGN_(\d+)", subject)
+    body = cell[1] if cell else sign[1] if sign else subject
+    if category == "aspect_received_by_special_point":
+        body = (row.get("fact_value_jsonb") or {}).get("aspecting_graha")
+    graha = _canonical_graha_code(tags.get("graha") or tags.get("primary_graha")
+                                  or tags.get("lord") or tags.get("body") or body)
+    if graha not in _SHORT_TO_LONG:
+        graha = None
+    if sign or (cell and category == "ashtakavarga_bindu"):
+        sign_number = int(sign[2] if sign else cell[2])
+        return graha, sign_houses.get((varga, sign_number)), "sign"
+    if cell:
+        return graha, _house_number(cell[2]), "cell"
+    if category == "lord_in_house_per_varga":
+        return graha, houses.get((varga, graha)), "placement"
+    for field in ("house", "house_number", "bhava"):
+        if tags.get(field) is not None:
+            return graha, _house_number(tags[field]), field
+    house = re.fullmatch(r"(?:H|HOUSE_|BHAVA_)(\d+)", subject)
+    if house:
+        return graha, _house_number(house[1]), "house_subject"
+    return graha, houses.get((varga, graha)), "placement"
+
+
+def _ranking_karakas(facts: list[dict], frame: str) -> dict[tuple[str, str], str]:
+    # One role can have different holders under the two schools in the same frame.
+    holders = {}
+    for row in facts:
+        if (row.get("fact_category") == "karaka_chara_position"
+                and row.get("fact_key") == "assigned_graha" and row.get("ayanamsha_id") == frame):
+            key = row.get("formula_id"), row.get("fact_subject")
+            graha = _canonical_graha_code(row.get("fact_value_text"))
+            if graha in _SHORT_TO_LONG and holders.setdefault(key, graha) != graha:
+                raise ValueError(f"Conflicting karaka holder for {key}")
+    return holders
+
+
+def _ranking_status(salience: dict, graha: str | None) -> str:
+    if salience["excluded_from_ranking"]:
+        return "excluded_no_value"
+    if not graha:
+        return "no_single_graha_resolved"
+    if graha in (_LONG_TO_SHORT["Rahu"], _LONG_TO_SHORT["Ketu"]):
+        return "nodal_inputs_undefined"
+    return "complete" if salience["salience_inputs_complete"] else "missing_inputs"
+
+
+def _ranking_population(rows: list[dict]) -> list[dict]:
+    """Keep absent-value markers in MSR, out of all four rank calculations (#1729)."""
+    eligible = []
+    for row in rows:
+        if row["verification_pass_status"] in EXCLUDED_NO_VALUE_STATUSES:
+            row.update(top_k_salience_rank=None, salience_pctl_in_class=None,
+                       signature_tier=None, strength_normalized_to_chart_max=None)
+            row.pop("_tier_ceiling", None)
+        else:
+            eligible.append(row)
+    return eligible
