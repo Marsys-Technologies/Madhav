@@ -258,26 +258,10 @@ def test_f1_amendment_scoped_by_name_other_amendment_ids_do_nothing():
 
 
 def test_naisargika_matches_ga_condition_writer_source():
-    import pathlib
-    sidecar_root = pathlib.Path(__file__).resolve().parents[4]
-    src_path = sidecar_root / "ga_writers" / "ga_condition_writer.py"
-    src = src_path.read_text()
-    start = src.index("_NAISARGIKA: dict[str, dict[str, str]] = {")
-    start = src.index("{", start)
-    # Balance braces to find the matching close.
-    depth = 0
-    end = start
-    for i, ch in enumerate(src[start:], start):
-        if ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                end = i + 1
-                break
-    literal = src[start:end]
-    parsed = eval(literal)
-    assert NAISARGIKA == parsed
+    # Compare the runtime mappings, independent of source formatting.
+    from ga_writers.ga_condition_writer import _NAISARGIKA_L1
+
+    assert NAISARGIKA == _NAISARGIKA_L1
 
 
 def test_tatkalika_and_panchadha_maitri_match_ga_condition_writer_source():
