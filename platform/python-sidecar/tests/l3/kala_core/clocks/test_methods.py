@@ -185,7 +185,8 @@ def test_nakshatra_crossing_with_real_l1_producer_rows(monkeypatch):
         variant = api("ClockScenario")("crossing", "crossed", AY, "single", "moon_star", "L1-birth-shift", ("moon-before", "moon-after"))
         shifted = api("scenario_set")(variant_conn, chart, as_of, system, scenarios=(variant,))[0]
         observed.append((base.lords["MD"], shifted.context.lords["MD"]))
-    assert observed == [("Ketu", "Venus"), ("Mangala", "Pingala")]
+    # BPHS 46.195-199: Ashwini is 1 + 3 = 4, Bhramari; Bharani is 2 + 3 = 5, Bhadrika.
+    assert observed == [("Ketu", "Venus"), ("Bhramari", "Bhadrika")]
 
 
 def test_lagna_start_sensitivity_does_not_become_a_cara_variant():

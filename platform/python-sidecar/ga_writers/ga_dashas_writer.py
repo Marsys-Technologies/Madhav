@@ -41,6 +41,7 @@ from typing import Any, Generator
 
 from panchang_engine.swiss_state import serialized_swiss_state
 
+from brahmagyan.ganita.ashtottari import period_at_birth as ashtottari_period_at_birth
 from brahmagyan.graha_vocabulary import to_title
 from brahmagyan.verification_vocab import (
     CLASSICAL_MATCH,
@@ -165,6 +166,19 @@ YOGINI_SEQUENCE = [
 ]
 YOGINI_TOTAL_YEARS = 36
 
+# Which birth nakshatras (1-27, Ashwini = 1) open with each Yogini, per BPHS 46.195-199.
+# Written out star by star for `_verify_yogini`, which must not reuse the producer's formula.
+_YOGINI_OPENING_NAKSHATRAS: dict[str, tuple[int, ...]] = {
+    "Mangala":  (6, 14, 22),
+    "Pingala":  (7, 15, 23),
+    "Dhanya":   (8, 16, 24),
+    "Bhramari": (1, 9, 17, 25),
+    "Bhadrika": (2, 10, 18, 26),
+    "Ulka":     (3, 11, 19, 27),
+    "Siddha":   (4, 12, 20),
+    "Sankata":  (5, 13, 21),
+}
+
 # Ashtottari constants
 ASHTOTTARI_SEQUENCE = [
     ("Sun",     6),
@@ -178,6 +192,21 @@ ASHTOTTARI_SEQUENCE = [
 ]
 ASHTOTTARI_TOTAL_YEARS = 108
 ASHTOTTARI_LORDS_ORDER = [lord for lord, _ in ASHTOTTARI_SEQUENCE]
+
+# Where each lord's stars begin and end, in arcminutes, per BPHS 46.17-22. Written out for
+# `_verify_ashtottari`, which must not reuse the producer's rule. Counting starts at Ardra
+# (66 deg 40' = 4000') and runs on past 360 deg (21600'). Every star is one nakshatra of 800',
+# except Saturn's last three: Uttara Ashadha to 276 deg 40', Abhijit to 280 deg 53' 20", Shravana.
+_ASHTOTTARI_STAR_EDGES: dict[str, tuple[float, ...]] = {
+    "Sun":     (4000, 4800, 5600, 6400, 7200),
+    "Moon":    (7200, 8000, 8800, 9600),
+    "Mars":    (9600, 10400, 11200, 12000, 12800),
+    "Mercury": (12800, 13600, 14400, 15200),
+    "Saturn":  (15200, 16000, 16600, 16853 + 1 / 3, 17600),
+    "Jupiter": (17600, 18400, 19200, 20000),
+    "Rahu":    (20000, 20800, 21600, 22400, 23200),
+    "Venus":   (23200, 24000, 24800, 25600),
+}
 
 # Naisargika dasha — age-based brackets (120y total)
 NAISARGIKA_SEQUENCE = [
@@ -974,9 +1003,18 @@ def _apply_vimshottari_independent_verification(
     return stamped
 
 
-def _verify_yogini(rows: list[dict]) -> str:
+def _verify_yogini(
+    rows: list[dict],
+    moon_sid: float | None = None,
+    birth_jd: float | None = None,
+) -> str:
     """
-    Two-pass verification: yogini 8-cycle, sum=36y, lords in known sequence.
+    Check the Yogini level-1 ladder and halt the build (ValueError) if it is wrong.
+
+    Always: every lord is a known Yogini. Given the Moon and the birth time (as
+    `build_system` gives them), also: the Yoginis follow the classical order without gaps,
+    each complete period has its full length, and the period running at birth is the one
+    BPHS 46.195-199 assigns to the birth nakshatra, ending when its balance runs out.
     """
     l1_rows = [r for r in rows if r["level_n"] == 1]
     if not l1_rows:
@@ -987,12 +1025,98 @@ def _verify_yogini(rows: list[dict]) -> str:
         if row["lord_graha"] not in known_lords:
             raise ValueError(f"Yogini: unknown lord {row['lord_graha']!r}")
 
-    return UNVERIFIED_DEFAULT  # membership in the table the producer draws from: tautology, earns `single` (SS tier rule)
+    if (moon_sid is None) != (birth_jd is None):
+        raise ValueError("Yogini: the Moon's longitude and the birth time must be given together")
+    if moon_sid is not None and birth_jd is not None:
+        _check_yogini_ladder(l1_rows, moon_sid, birth_jd)
+
+    # The tier stays UNVERIFIED_DEFAULT even though the check above is real. The governed
+    # dasha reader refuses `classical_match` Yogini rows (read_tier_policy), so raising the
+    # tier here would hide level 1 from it. Change both together, or neither.
+    return UNVERIFIED_DEFAULT
 
 
-def _verify_ashtottari(rows: list[dict]) -> str:
+def _check_yogini_ladder(l1_rows: list[dict], moon_sid: float, birth_jd: float) -> None:
+    """Raise ValueError unless the level-1 periods are the classical ladder for this birth."""
+    position = moon_sid * 27.0 / 360.0
+    nakshatra = math.floor(position) + 1
+    first = next(name for name, stars in _YOGINI_OPENING_NAKSHATRAS.items() if nakshatra in stars)
+    _check_birth_star_ladder(
+        "Yogini", [(name, years) for name, _, years in YOGINI_SEQUENCE],
+        l1_rows, moon_sid, birth_jd, first, nakshatra - position,
+    )
+
+
+def _check_birth_star_ladder(
+    system: str,
+    sequence: list[tuple[str, int]],
+    l1_rows: list[dict],
+    moon_sid: float,
+    birth_jd: float,
+    first: str,
+    unexpired: float,
+) -> None:
     """
-    Two-pass: sum=108y, lords in known order.
+    Raise ValueError unless the level-1 periods follow `sequence` without gaps, at full length,
+    with `first` running at birth and the fraction `unexpired` of it still to come.
+    """
+    tolerance = 1.0 / 1440.0  # one minute; stored instants are rounded to the second
+    order = [name for name, _ in sequence]
+    years = {name: float(y) for name, y in sequence}
+    ladder = sorted(
+        (
+            _datetime_to_jd(datetime.fromisoformat(row["start_iso"])),
+            _datetime_to_jd(datetime.fromisoformat(row["end_iso"])),
+            row["lord_graha"],
+        )
+        for row in l1_rows
+    )
+
+    for (_, prev_end, prev_lord), (start, _, lord) in zip(ladder, ladder[1:]):
+        due = order[(order.index(prev_lord) + 1) % len(order)]
+        if lord != due:
+            raise ValueError(f"{system}: sequence broken, {prev_lord} is followed by {lord}, expected {due}")
+        if abs(start - prev_end) > tolerance:
+            raise ValueError(f"{system}: gap or overlap between {prev_lord} and {lord}")
+    for start, end, lord in ladder[1:-1]:  # the first and last are clipped to the window
+        if abs((end - start) - _years_to_days(years[lord])) > tolerance:
+            raise ValueError(
+                f"{system}: {lord} runs {(end - start) / _years_to_days(1.0):.4f} years, expected {years[lord]:.0f}"
+            )
+
+    birth, balance_end = birth_jd, birth_jd + _years_to_days(years[first] * unexpired)
+    # The ladder repeats, so a birth before the window is checked one or more cycles later.
+    # The extra day skips a period too short to be stored at the window's edge.
+    while balance_end < ladder[0][0] + 1.0:
+        birth += _years_to_days(sum(years.values()))
+        balance_end += _years_to_days(sum(years.values()))
+    balance_end = min(balance_end, ladder[-1][1])
+    if any(lord == first and abs(end - balance_end) <= tolerance for _, end, lord in ladder):
+        return
+
+    running = next((lord for _, end, lord in ladder if end > birth), ladder[-1][2])
+    if running != first:
+        raise ValueError(
+            f"{system}: {running} is running at birth, expected {first} for the Moon at {moon_sid:.4f}"
+        )
+    raise ValueError(
+        f"{system}: the balance of {first} at birth is wrong, expected "
+        f"{years[first] * unexpired:.4f} years for the Moon at {moon_sid:.4f}"
+    )
+
+
+def _verify_ashtottari(
+    rows: list[dict],
+    moon_sid: float | None = None,
+    birth_jd: float | None = None,
+) -> str:
+    """
+    Check the Ashtottari level-1 ladder and halt the build (ValueError) if it is wrong.
+
+    Always: every lord is a known Ashtottari lord. Given the Moon and the birth time (as
+    `build_system` gives them), also: the lords follow the classical order without gaps, each
+    complete period has its full length, and the period running at birth is the one BPHS
+    46.17-22 assigns to the birth star, ending when its balance runs out.
     """
     l1_rows = [r for r in rows if r["level_n"] == 1]
     if not l1_rows:
@@ -1003,7 +1127,26 @@ def _verify_ashtottari(rows: list[dict]) -> str:
         if row["lord_graha"] not in known:
             raise ValueError(f"Ashtottari: unknown lord {row['lord_graha']!r}")
 
-    return UNVERIFIED_DEFAULT  # membership in the table the producer draws from: tautology, earns `single` (SS tier rule)
+    if (moon_sid is None) != (birth_jd is None):
+        raise ValueError("Ashtottari: the Moon's longitude and the birth time must be given together")
+    if moon_sid is not None and birth_jd is not None:
+        _check_ashtottari_ladder(l1_rows, moon_sid, birth_jd)
+
+    return UNVERIFIED_DEFAULT  # not raised, for the reason given in `_verify_yogini`
+
+
+def _check_ashtottari_ladder(l1_rows: list[dict], moon_sid: float, birth_jd: float) -> None:
+    """Raise ValueError unless the level-1 periods are the classical ladder for this birth."""
+    moon = moon_sid * 60.0
+    if moon < _ASHTOTTARI_STAR_EDGES["Sun"][0]:
+        moon += 360.0 * 60.0
+    first, edges = next((lord, e) for lord, e in _ASHTOTTARI_STAR_EDGES.items() if moon < e[-1])
+    stars = list(zip(edges, edges[1:]))
+    # Every star carries the same share of the years, however wide it is.
+    unexpired = sum(min(1.0, max(0.0, (end - moon) / (end - start))) for start, end in stars) / len(stars)
+    _check_birth_star_ladder(
+        "Ashtottari", ASHTOTTARI_SEQUENCE, l1_rows, moon_sid, birth_jd, first, unexpired,
+    )
 
 
 def _verify_chara(rows: list[dict]) -> str:
@@ -1611,6 +1754,10 @@ def compute_yogini_system(
     """
     Yogini dasha to Sukshma (level_n 1-4). Period deity = Yogini name.
     Window 1950-2100. 8-lord, 36y cycle.
+
+    Start (BPHS 46.195-199): add 3 to the birth nakshatra's number (Ashwini = 1) and divide
+    by 8; the remainder counts from Mangala, with 0 meaning Sankata. The part of that first
+    period already spent at birth is the part of the nakshatra the Moon has crossed.
     """
     import swisseph as swe
     min_jd = swe.julday(1950, 1, 1, 0.0)
@@ -1618,14 +1765,14 @@ def compute_yogini_system(
 
     nak_span = 360.0 / 27
     nak_idx_0 = int(moon_sid / nak_span)
-    yogini_start_idx = nak_idx_0 % 8
-    nak_progress = (moon_sid % nak_span) / nak_span
-    start_yogini = YOGINI_SEQUENCE[yogini_start_idx]
-    balance_years = start_yogini[2] * (1.0 - nak_progress)
+    yogini_start_idx = (nak_idx_0 + 3) % 8  # zero-based form of (number + 3) mod 8
+    nak_progress = (moon_sid - nak_idx_0 * nak_span) / nak_span
+    elapsed_years = YOGINI_SEQUENCE[yogini_start_idx][2] * nak_progress
 
-    # Backdate to cover 1950
+    # The period running at birth began before birth. Anchor the ladder on its true start,
+    # then step back whole cycles to cover 1950: every period below has its full length.
     cycle_days = _years_to_days(YOGINI_TOTAL_YEARS)
-    current_jd = birth_jd
+    current_jd = birth_jd - _years_to_days(elapsed_years)
     while current_jd > min_jd:
         current_jd -= cycle_days
 
@@ -1643,13 +1790,7 @@ def compute_yogini_system(
         for i in range(8):
             idx = (yogini_start_idx + i) % 8
             name, planet, years = YOGINI_SEQUENCE[idx]
-
-            if _cycle == 0 and i == 0:
-                # First period from current_jd — use full years (cycle-boundary-aligned)
-                actual_years = float(years)
-            else:
-                actual_years = float(years)
-
+            actual_years = float(years)
             md_end_jd = md_jd + _years_to_days(actual_years)
 
             if md_end_jd <= min_jd:
@@ -1797,20 +1938,20 @@ def compute_ashtottari_system(
     Ashtottari to Sukshma (level_n 1-4). 108y cycle, 8 lords.
     Applicability: conditional (Rahu in 1,3,4,5,7,9 from Lagna).
     For FORENSIC chart: Rahu in 5H — applies.
+
+    Start and balance: BPHS 46.17-22, see `brahmagyan.ganita.ashtottari`.
     """
     import swisseph as swe
     min_jd = swe.julday(1950, 1, 1, 0.0)
     max_jd = swe.julday(2100, 12, 31, 0.0)
 
-    nak_span = 360.0 / 27
-    nak_idx_0 = int(moon_sid / nak_span)
-    start_idx = nak_idx_0 % 8
-    nak_progress = (moon_sid % nak_span) / nak_span
-    balance_years = ASHTOTTARI_SEQUENCE[start_idx][1] * (1.0 - nak_progress)
+    start_idx, elapsed = ashtottari_period_at_birth(moon_sid)
+    elapsed_years = ASHTOTTARI_SEQUENCE[start_idx][1] * elapsed
 
-    # Backdate to cover 1950
+    # The period running at birth began before birth. Anchor the ladder on its true start,
+    # then step back whole cycles to cover 1950: every period below has its full length.
     cycle_days = _years_to_days(ASHTOTTARI_TOTAL_YEARS)
-    current_jd = birth_jd
+    current_jd = birth_jd - _years_to_days(elapsed_years)
     while current_jd > min_jd:
         current_jd -= cycle_days
 
@@ -3358,11 +3499,11 @@ def build_system(
 
     elif system_id == "yogini":
         rows = compute_yogini_system(moon_sid, birth_jd, ayanamsha_id, chart_id, build_id)
-        verification = _verify_yogini(rows)
+        verification = _verify_yogini(rows, moon_sid, birth_jd)
 
     elif system_id == "ashtottari":
         rows = compute_ashtottari_system(moon_sid, birth_jd, ayanamsha_id, chart_id, build_id)
-        verification = _verify_ashtottari(rows)
+        verification = _verify_ashtottari(rows, moon_sid, birth_jd)
 
     elif system_id == "chara_karaka":
         rows = compute_chara_system(birth_jd, ayanamsha_id, chart_id, build_id, conn=conn)

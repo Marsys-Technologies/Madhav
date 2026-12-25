@@ -33,6 +33,8 @@ import os
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from brahmagyan.ganita.ashtottari import period_at_birth
+
 logger = logging.getLogger(__name__)
 
 # ── Constants ──────────────────────────────────────────────────────────────────
@@ -256,14 +258,14 @@ def compute_yogini(moon_sidereal_lon: float, birth_jd: float,
     """
     Compute Yogini dasha (MD level only).
 
-    Starting lord: based on Moon's nakshatra index.
-    Formula: nak_idx % 8 → yogini index.
+    Start (BPHS 46.195-199): add 3 to the birth nakshatra's number (Ashwini = 1) and divide
+    by 8; the remainder counts from Mangala, with 0 meaning Sankata.
     """
     nak_span = 360.0 / 27
     nak_idx = int(moon_sidereal_lon / nak_span)
-    yogini_start = nak_idx % 8
+    yogini_start = (nak_idx + 3) % 8  # zero-based form of (number + 3) mod 8
 
-    nak_progress = (moon_sidereal_lon % nak_span) / nak_span
+    nak_progress = (moon_sidereal_lon - nak_idx * nak_span) / nak_span
     starting_yogini = YOGINI_SEQUENCE[yogini_start]
     balance_years = starting_yogini[2] * (1.0 - nak_progress)
 
@@ -384,18 +386,10 @@ def compute_ashtottari(moon_sidereal_lon: float, birth_jd: float,
     the native has a Rahu in angles. Computed unconditionally here
     (provenance marks it as conditional).
 
-    Starting lord based on Moon's nakshatra.
+    Start and balance: BPHS 46.17-22, see `brahmagyan.ganita.ashtottari`.
     """
-    nak_span = 360.0 / 27
-    nak_idx = int(moon_sidereal_lon / nak_span)
-
-    # Ashtottari nakshatra-to-lord mapping (repeating cycle of 8 lords)
-    ASHTO_LORDS = ["Sun", "Moon", "Mars", "Mercury", "Saturn", "Jupiter", "Rahu", "Venus"]
-    start_idx = nak_idx % 8
-
-    nak_progress = (moon_sidereal_lon % nak_span) / nak_span
-    start_lord, start_years = ASHTO_LORDS[start_idx], ASHTOTTARI_SEQUENCE[start_idx][1]
-    balance_years = start_years * (1.0 - nak_progress)
+    start_idx, elapsed = period_at_birth(moon_sidereal_lon)
+    balance_years = ASHTOTTARI_SEQUENCE[start_idx][1] * (1.0 - elapsed)
 
     max_jd = birth_jd + _years_to_days(max_age_years)
     current_jd = birth_jd
@@ -404,8 +398,7 @@ def compute_ashtottari(moon_sidereal_lon: float, birth_jd: float,
     for cycle in range(5):
         for i in range(8):
             idx = (start_idx + i) % 8
-            lord = ASHTO_LORDS[idx]
-            years = ASHTOTTARI_SEQUENCE[idx][1]
+            lord, years = ASHTOTTARI_SEQUENCE[idx]
             if cycle == 0 and i == 0:
                 actual_years = balance_years
             else:
