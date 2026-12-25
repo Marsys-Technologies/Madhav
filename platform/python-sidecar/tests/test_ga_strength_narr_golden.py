@@ -25,6 +25,6 @@ def test_citation_human_grades_total_shadbala_against_classical_minimum():
         "SUN total shadbala: 6.0000 rupa (deficit 0.50 vs required 6.50 rupa) (Lahiri)."
     )
 
-    # Ashtakavarga bindu count for the 10th house of the Sun.
+    # Ashtakavarga bindu count for sign 10. The D1 legacy key says HOUSE but indexes signs.
     citation_human = _citation_human_strength("ashtakavarga_bindu", "SUN-HOUSE_10", "bindu", 5, "lahiri")
-    assert citation_human == "Sun ashtakavarga house 10: 5 bindu (Lahiri)."
+    assert citation_human == "Sun ashtakavarga sign 10 (legacy HOUSE key): 5 bindu (Lahiri)."

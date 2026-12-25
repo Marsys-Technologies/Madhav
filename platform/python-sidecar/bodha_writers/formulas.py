@@ -595,7 +595,7 @@ class SalienceInputsV2:
     orb_tightness: float = 1.0
     shadbala_norm: float = 1.0          # rupas, clamped to 2.0 max
     dignity_score: float = 0.50         # use DIGNITY_SCORE lookup or pass raw
-    house_number: int = 2
+    house_number: int | None = None
     ashtakavarga_bindus: int | None = None   # BHINNA bindus 0..8; None = unresolved
     vargottama_amplification: float | None = None   # 0 / 0.25; None = not measured
     neechabhanga_modifier: float | None = None      # 1.0 normal / 1.3 redeemed

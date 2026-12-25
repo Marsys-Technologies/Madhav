@@ -29,7 +29,6 @@ from ga_writers.ga_strength_writer import (
     _build_kala_cheshta_floor_rows,
     _build_positional_components_per_varga_rows,
     SARVA_BINDU_TOTAL,
-    _DIVISIONAL_TO_BENEFIC,
 )
 
 # ---------------------------------------------------------------------------
@@ -43,24 +42,16 @@ COMPUTED_AT = "2026-06-17T00:00:00+00:00"
 ENG_VER = "test-0.0.1"
 
 
-def _make_conn_with_sign_rows(sign_map: dict[str, int], varga: str = "D9") -> MagicMock:
-    """
-    Return a mock conn whose execute().fetchall() returns varga_position rows
-    (sign_id) for the given sign_map {planet_code: sign_id_1based}.
-    """
-    rows = []
-    for planet_code, sign_id in sign_map.items():
-        rows.append({
-            "fact_subject": f"{varga}.{planet_code}",
-            "fact_key": "sign_id",
-            "fact_value_text": None,
-            "fact_value_num": float(sign_id),
-        })
-    cursor_mock = MagicMock()
-    cursor_mock.fetchall.return_value = rows
-    conn_mock = MagicMock()
-    conn_mock.execute.return_value = cursor_mock
-    return conn_mock
+def _grid_conn(lagna=0):
+    from ga_writers.ga_vargas_writer import _build_ashtakavarga_rows
+
+    planets = ["Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "Rahu", "Ketu"]
+    data = {name: {"sign_idx": n} for n, name in enumerate(planets)}
+    data["Lagna"] = {"sign_idx": lagna}
+    cells = _build_ashtakavarga_rows(CHART_ID, AYANAMSHA_ID, BUILD_ID, 9, "D9", data)
+    conn = MagicMock()
+    conn.execute.return_value.fetchall.return_value = cells
+    return conn
 
 
 def _make_conn_with_dignity_rows(dignity_map: dict[str, str], varga: str = "D5") -> MagicMock:
@@ -81,86 +72,26 @@ def _make_conn_with_dignity_rows(dignity_map: dict[str, str], varga: str = "D5")
     return conn_mock
 
 
-# A known sign assignment for all 7 classical planets + Lagna
-# Using Aries (1) for everyone for simplicity — deterministic but non-trivial
-FULL_SIGN_MAP = {
-    "SUN": 1, "MOON": 2, "MAR": 3, "MER": 4,
-    "JUP": 5, "VEN": 6, "SAT": 7, "LAGNA": 1,
-}
-
-
-# ---------------------------------------------------------------------------
-# Test 1: _derive_ashtakavarga_for_varga with mocked conn returns SARVA=337
-# ---------------------------------------------------------------------------
-
 class TestDeriveAshtakavargaForVarga:
-    def test_sarva_sum_is_consistent_for_complete_sign_set(self):
-        """
-        The classical BPHS benefic house tables produce a SARVA sum that is
-        position-invariant: each contributor's benefic-house slots are distributed
-        across the 12-sign circle exactly once regardless of planet positions.
-        The sum of all benefic house slots across all 7 planet×8 contributor
-        pairings = 336 for the BPHS table variant used in this codebase.
-
-        NOTE: The classical 337 invariant (SARVA_BINDU_TOTAL) refers to a
-        slightly different variant (including the ascendant in its own BAV).
-        The _derive_ashtakavarga_for_varga warning logic uses ±2 tolerance,
-        so 336 is within tolerance and triggers no warning. This test verifies
-        the position-invariance property directly.
-        """
-        # Run with two different sign assignments — both should yield the same total.
-        conn1 = _make_conn_with_sign_rows(FULL_SIGN_MAP, "D9")
-        result1 = _derive_ashtakavarga_for_varga(conn1, CHART_ID, AYANAMSHA_ID, "D9")
-
-        alt_sign_map = {k: ((v + 5) % 12) + 1 for k, v in FULL_SIGN_MAP.items()}
-        conn2 = _make_conn_with_sign_rows(alt_sign_map, "D9")
-        result2 = _derive_ashtakavarga_for_varga(conn2, CHART_ID, AYANAMSHA_ID, "D9")
-
-        assert result1 and result2, "Expected non-empty results for both sign maps"
-
-        sarva1 = result1.get("SARVA", [])
-        sarva2 = result2.get("SARVA", [])
-        assert len(sarva1) == 12, "SARVA must have 12 houses"
-        assert len(sarva2) == 12, "SARVA must have 12 houses"
-
-        total1 = sum(sarva1)
-        total2 = sum(sarva2)
-
-        # Both totals should be equal (position-invariant property)
-        assert total1 == total2, (
-            f"SARVA total not position-invariant: {total1} vs {total2}"
-        )
-        # And within the ±2 tolerance of SARVA_BINDU_TOTAL (337)
-        assert abs(total1 - SARVA_BINDU_TOTAL) <= 2, (
-            f"SARVA total {total1} is outside ±2 of expected {SARVA_BINDU_TOTAL}"
-        )
-
-    def test_returns_empty_dict_when_no_rows(self):
-        cursor_mock = MagicMock()
-        cursor_mock.fetchall.return_value = []
-        conn = MagicMock()
-        conn.execute.return_value = cursor_mock
-
+    @pytest.mark.parametrize("lagna", [0, 5])
+    def test_projects_real_ga_vargas_grid_in_house_order(self, lagna):
+        conn = _grid_conn(lagna)
         result = _derive_ashtakavarga_for_varga(conn, CHART_ID, AYANAMSHA_ID, "D9")
-        assert result == {}
+        assert sum(result["SARVA"]) == SARVA_BINDU_TOTAL == 337
+        assert set(result) == {"Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "SARVA"}
+        for cell in conn.execute.return_value.fetchall.return_value:
+            house_index = (cell["sign_number"] - 1 - lagna) % 12
+            assert result[cell["graha"]][house_index] == cell["fact_value_num"]
+        sql, args = conn.execute.call_args.args
+        assert "varga_ashtakavarga" in sql and args == (CHART_ID, AYANAMSHA_ID, "D9")
 
-    def test_returns_empty_dict_when_planets_missing(self):
-        # Only 3 planets — not enough
-        partial_map = {"SUN": 1, "MOON": 2, "MAR": 3}
-        conn = _make_conn_with_sign_rows(partial_map, "D9")
-        result = _derive_ashtakavarga_for_varga(conn, CHART_ID, AYANAMSHA_ID, "D9")
-        assert result == {}
-
-    def test_result_has_7_planets_plus_sarva(self):
-        conn = _make_conn_with_sign_rows(FULL_SIGN_MAP, "D9")
-        result = _derive_ashtakavarga_for_varga(conn, CHART_ID, AYANAMSHA_ID, "D9")
-        expected_keys = {"Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "SARVA"}
-        assert expected_keys.issubset(result.keys())
-
-    def test_divisional_to_benefic_mapping_covers_required_codes(self):
-        """All planet codes in FULL_SIGN_MAP must be in _DIVISIONAL_TO_BENEFIC."""
-        for code in ["SUN", "MOON", "MAR", "MER", "JUP", "VEN", "SAT", "LAGNA"]:
-            assert code in _DIVISIONAL_TO_BENEFIC, f"Missing mapping for {code}"
+    @pytest.mark.parametrize("size", [0, 36])
+    def test_incomplete_grid_halts_instead_of_silently_skipping(self, size):
+        conn = _grid_conn()
+        cursor = conn.execute.return_value
+        cursor.fetchall.return_value = cursor.fetchall.return_value[:size]
+        with pytest.raises(ValueError, match="Incomplete divisional bindus"):
+            _derive_ashtakavarga_for_varga(conn, CHART_ID, AYANAMSHA_ID, "D9")
 
 
 # ---------------------------------------------------------------------------
@@ -169,7 +100,7 @@ class TestDeriveAshtakavargaForVarga:
 
 class TestBuildAshtakavargaPerVargaRows:
     def _get_rows(self, varga: str = "D9") -> list[dict]:
-        conn = _make_conn_with_sign_rows(FULL_SIGN_MAP, varga)
+        conn = _grid_conn()
         bav = _derive_ashtakavarga_for_varga(conn, CHART_ID, AYANAMSHA_ID, varga)
         return _build_ashtakavarga_per_varga_rows(
             bav, varga, CHART_ID, BUILD_ID, AYANAMSHA_ID, COMPUTED_AT, ENG_VER

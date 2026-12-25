@@ -164,20 +164,6 @@ def required_rupa_for(graha: str) -> float:
 SARVA_BINDU_TOTAL = 337
 
 
-# ── Amendment 1: Divisional planet name mapping ──────────────────────────────
-# Maps uppercase planet codes from chart_divisionals.graha to the title-case
-# names used by BENEFIC_HOUSES in _derive_ashtakavarga.
-# Values sourced from the graha SSoT's to_title() helper
-# (brahmagyan/graha_vocabulary) rather than hardcoded literals — ADHIṢṬHĀNA
-# Lane A2 (found via the full-tree census; not one of the originally-
-# enumerated retirement targets). "ASC" is a documented extra Ascendant
-# storage-name alias the SSoT itself does not carry.
-_DIVISIONAL_TO_BENEFIC: dict[str, str] = {
-    code: to_title(code)
-    for code in ("SUN", "MOON", "MAR", "MER", "JUP", "VEN", "SAT", "LAGNA")
-}
-_DIVISIONAL_TO_BENEFIC["ASC"] = "Lagna"
-
 
 # ── fact_id + citations ──────────────────────────────────────────────────────
 
@@ -244,7 +230,7 @@ def _citation_human_strength(category: str, subject: str, key: str,
         vtype = category.replace("graha_vimsopaka_", "").replace("_", "/")
         return f"{graha} vimsopaka ({vtype}): {value_num:.4f}/20 ({ay})."
     if category == "ashtakavarga_bindu" and house_num:
-        return f"{graha} ashtakavarga house {house_num}: {int(value_num)} bindu ({ay})."
+        return f"{graha} ashtakavarga sign {house_num} (legacy HOUSE key): {int(value_num)} bindu ({ay})."
     if category == "ashtakavarga_bindu_sign" and "-SIGN_" in subject:
         gp, sn = subject.split("-SIGN_")
         sign_name = SIGN_NAMES[int(sn) - 1] if sn.isdigit() and 1 <= int(sn) <= 12 else sn
@@ -1356,171 +1342,36 @@ def _derive_ashtakavarga_for_varga(
     ayanamsha_id: str,
     varga: str,
 ) -> dict[str, list[int]]:
+    """Project the existing Gaṇita grid by house, scoped to this frame and varga.
+
+    ga_vargas has already evaluated the PyJHora contributor map. The former
+    duplicate table summed to 336, and its absolute sign offsets were labelled
+    as relative houses. Require one cell per graha and house, with no padding.
     """
-    Derive ashtakavarga bindus for a divisional varga using sign positions from
-    chart_divisionals.
-
-    Queries chart_divisionals for varga_position rows (fact_key='sign_id') to
-    obtain the sign (1-based) of each planet in the given varga, then applies the
-    same BENEFIC_HOUSES computation as _derive_ashtakavarga.
-
-    Returns {planet_name: [12 bindus]} + SARVA key, or {} if positions unavailable.
-    """
-    try:
-        rows = conn.execute(
-            """
-            SELECT fact_subject, fact_value_num
-            FROM chart_divisionals
-            WHERE chart_id = %s
-              AND ayanamsha_id = %s
-              AND fact_category = 'varga_position'
-              AND fact_key = 'sign_id'
-              AND varga = %s
-            """,
-            (chart_id, ayanamsha_id, varga),
-        ).fetchall()
-    except Exception as exc:
-        logging.warning(
-            "[ga_strength_writer] varga=%s query failed: %s", varga, exc
-        )
-        return {}
-
-    if not rows:
-        return {}
-
-    # Build planet_signs: {benefic_name → sign_id_1based}
-    # SQL already filters fact_key='sign_id'; rows are (fact_subject, fact_value_num)
-    planet_signs: dict[str, int] = {}
+    rows = conn.execute(
+        """
+        SELECT graha, house, fact_value_num
+        FROM chart_divisionals
+        WHERE chart_id = %s AND ayanamsha_id = %s AND varga = %s
+          AND fact_category = 'varga_ashtakavarga' AND fact_key = 'bindus'
+        """,
+        (chart_id, ayanamsha_id, varga),
+    ).fetchall()
+    names = {"Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "SARVA"}
+    grid: dict[tuple[str, int], int] = {}
     for row in rows:
         if isinstance(row, dict):
-            fact_subject = row["fact_subject"]
-            fact_value_num = row["fact_value_num"]
+            graha, house, value = row["graha"], row["house"], row["fact_value_num"]
         else:
-            fact_subject, fact_value_num = row[0], row[1]
-
-        if fact_value_num is None:
-            continue
-
-        # fact_subject is "{varga}.{SUBJECT_CODE}" e.g. "D9.SUN"; normalize to uppercase
-        parts = fact_subject.split(".")
-        subject_code = parts[-1].upper() if len(parts) >= 2 else fact_subject.upper()
-
-        benefic_name = _DIVISIONAL_TO_BENEFIC.get(subject_code)
-        if benefic_name is None:
-            logging.debug(
-                "[ga_strength_writer] _derive_ashtakavarga_for_varga: "
-                "unrecognized subject_code=%s (varga=%s); skipping",
-                subject_code, varga,
-            )
-            continue
-
-        sign_id = int(fact_value_num)
-        if sign_id < 1 or sign_id > 12:
-            continue
-        planet_signs[benefic_name] = sign_id
-
-    # Need at least the 7 classical planets + Lagna to compute meaningful AV
-    required = {"Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "Lagna"}
-    if not required.issubset(planet_signs.keys()):
-        logging.warning(
-            "[ga_strength_writer] varga=%s missing planets %s; skipping AV",
-            varga, required - planet_signs.keys(),
-        )
-        return {}
-
-    # BENEFIC_HOUSES is the same table as in _derive_ashtakavarga (BPHS classical).
-    BENEFIC_HOUSES: dict[str, dict[str, list[int]]] = {
-        "Sun": {
-            "Sun":     [1, 2, 4, 7, 8, 9, 10, 11],
-            "Moon":    [3, 6, 10, 11],
-            "Mars":    [1, 2, 4, 7, 8, 9, 10, 11],
-            "Mercury": [3, 5, 6, 9, 10, 11, 12],
-            "Jupiter": [5, 6, 9, 11],
-            "Venus":   [6, 7, 12],
-            "Saturn":  [1, 2, 4, 7, 8, 9, 10, 11],
-            "Lagna":   [3, 4, 6, 10, 11, 12],
-        },
-        "Moon": {
-            "Sun":     [3, 6, 7, 8, 10, 11],
-            "Moon":    [1, 3, 6, 7, 10, 11],
-            "Mars":    [2, 3, 5, 6, 9, 10, 11],
-            "Mercury": [1, 3, 4, 5, 7, 8, 10, 11],
-            "Jupiter": [1, 4, 7, 8, 10, 11, 12],
-            "Venus":   [3, 4, 5, 7, 9, 10, 11],
-            "Saturn":  [3, 5, 6, 11],
-            "Lagna":   [3, 6, 10, 11],
-        },
-        "Mars": {
-            "Sun":     [3, 5, 6, 10, 11],
-            "Moon":    [3, 6, 11],
-            "Mars":    [1, 2, 4, 7, 8, 10, 11],
-            "Mercury": [3, 5, 6, 11],
-            "Jupiter": [6, 10, 11, 12],
-            "Venus":   [6, 8, 11, 12],
-            "Saturn":  [1, 4, 7, 8, 9, 10, 11],
-            "Lagna":   [1, 3, 6, 10, 11],
-        },
-        "Mercury": {
-            "Sun":     [5, 6, 9, 11, 12],
-            "Moon":    [2, 4, 6, 8, 10, 11],
-            "Mars":    [1, 2, 4, 7, 8, 9, 10, 11],
-            "Mercury": [1, 3, 5, 6, 9, 10, 11, 12],
-            "Jupiter": [6, 8, 11, 12],
-            "Venus":   [1, 2, 3, 4, 5, 8, 9, 11],
-            "Saturn":  [1, 2, 4, 7, 8, 9, 10, 11],
-            "Lagna":   [1, 2, 4, 6, 8, 10, 11],
-        },
-        "Jupiter": {
-            "Sun":     [1, 2, 3, 4, 7, 8, 10, 11],
-            "Moon":    [2, 5, 7, 9, 11],
-            "Mars":    [1, 2, 4, 7, 8, 10, 11],
-            "Mercury": [1, 2, 4, 5, 6, 9, 10, 11],
-            "Jupiter": [1, 2, 3, 4, 7, 8, 10, 11],
-            "Venus":   [2, 5, 6, 9, 10, 11],
-            "Saturn":  [3, 5, 6, 12],
-            "Lagna":   [1, 2, 4, 5, 6, 7, 9, 10, 11],
-        },
-        "Venus": {
-            "Sun":     [8, 11, 12],
-            "Moon":    [1, 2, 3, 4, 5, 8, 9, 11, 12],
-            "Mars":    [3, 4, 6, 9, 11, 12],
-            "Mercury": [3, 5, 6, 9, 11],
-            "Jupiter": [5, 8, 9, 10, 11],
-            "Venus":   [1, 2, 3, 4, 5, 8, 9, 10, 11],
-            "Saturn":  [3, 4, 5, 8, 9, 10, 11],
-            "Lagna":   [1, 2, 3, 4, 5, 8, 9, 11],
-        },
-        "Saturn": {
-            "Sun":     [1, 2, 4, 7, 8, 10, 11],
-            "Moon":    [3, 6, 11],
-            "Mars":    [3, 5, 6, 10, 11, 12],
-            "Mercury": [6, 8, 9, 10, 11, 12],
-            "Jupiter": [5, 6, 11, 12],
-            "Venus":   [6, 11, 12],
-            "Saturn":  [3, 5, 6, 11],
-            "Lagna":   [1, 3, 4, 6, 10, 11],
-        },
-    }
-
-    result: dict[str, list[int]] = {}
-    sarva = [0] * 12
-
-    for planet_name, contributor_map in BENEFIC_HOUSES.items():
-        bindus = [0] * 12
-
-        for contributor, benefic_rel_houses in contributor_map.items():
-            contrib_sign = planet_signs.get(contributor)
-            if contrib_sign is None:
-                continue
-
-            for rel_h in benefic_rel_houses:
-                abs_sign_0based = (contrib_sign - 1 + rel_h - 1) % 12
-                bindus[abs_sign_0based] += 1
-
-        result[planet_name] = bindus
-        sarva = [sarva[i] + bindus[i] for i in range(12)]
-
-    result["SARVA"] = sarva
+            graha, house, value = row
+        if (graha not in names or house not in range(1, 13) or (graha, house) in grid
+                or value is None or value not in range(57 if graha == "SARVA" else 9)):
+            raise ValueError(f"Invalid or duplicate divisional bindus: {varga}/{graha}/{house}")
+        grid[graha, house] = int(value)
+    if len(grid) != 12 * len(names):
+        raise ValueError(f"Incomplete divisional bindus: {varga} has {len(grid)} of 96 cells")
+    result = {g: [grid[g, h] for h in range(1, 13)] for g in names}
+    _verify_ashtakavarga(result, tolerance=0)
     return result
 
 
@@ -1556,9 +1407,9 @@ def _build_ashtakavarga_per_varga_rows(
     # Verify SARVA = 337
     sarva_list = bav_varga.get("SARVA", [])
     sarva_total = sum(sarva_list)
-    src_calc = f"python_heuristic_approximation.ashtakavarga_per_varga/{eng_ver}"
+    src_calc = f"ga_vargas.varga_ashtakavarga.house_projection/{eng_ver}"
     reason_suffix = ""
-    if abs(sarva_total - SARVA_BINDU_TOTAL) > 2:
+    if sarva_total != SARVA_BINDU_TOTAL:
         # Q03 / SS N-62: this used to stamp the string "floored_sarva_mismatch", which is NOT a
         # vocabulary member (the live chart_facts_verification_pass_status_check would reject the
         # insert). Emit the vocabulary member `floored` and carry the reason separately, in the
@@ -1571,14 +1422,12 @@ def _build_ashtakavarga_per_varga_rows(
         src_calc = f"{src_calc};floored_reason=sarva_mismatch(SARVA={sarva_total},expected={SARVA_BINDU_TOTAL})"
         reason_suffix = " [floored: sarva_mismatch]"
     else:
-        # The SARVA = 337 check is real but does not make the values exact: the rows are a
-        # documented approximation (`python_heuristic_approximation.ashtakavarga_per_varga`),
-        # so the honest tier is `documented_approximation`, never `single` / a verified tier
-        # (Q03 / SS N-62 ruling R4).
+        # Keep the conservative tier for the divisional extension. A grid
+        # consistency check is not an independent computation of the bindus.
         bindu_verif = DOCUMENTED_APPROXIMATION
 
     for planet_name, subject in planet_subjects.items():
-        bindus_list = bav_varga.get(planet_name, [0] * 12)
+        bindus_list = bav_varga[planet_name]
 
         # Per-house bindu rows
         for h_idx, bindus in enumerate(bindus_list):

@@ -370,10 +370,10 @@ NARR_CITES = {
                     (_BG + "l0_ontology.py", 983, 'f"d{n}"'), (_BG + "l0_ontology.py", 1154, 'e.get("description")'),
                     (_L + "L0_brahmagyan/resolve_entity.ts", 65, "synonyms, description, source_citation")],
     "bo_laksana_rerank": [(_WR + "bo_laksana.py", 390, "_VICHARA_TO_MSR_VALENCE: dict"), (_WR + "bo_laksana.py", 435, 'target_key = f"{varga}_HOUSE_{house_num}"'),
-                          (_WR + "bo_laksana.py", 4000, "_SYNTHESIS_ROLLUP_SQL"), (_WR + "bo_laksana.py", 4030, "_CLEAR_CONTRADICTS_SQL"),
-                          (_WR + "bo_laksana.py", 4038, "_CONTRADICTS_SQL"), (_WR + "bo_laksana.py", 4097, "class BoLaksanaRerankWriter"),
-                          (_WR + "bo_laksana.py", 4152, "payload = _rerank_payload("), (_WR + "bo_laksana.py", 4155, "SET graph_node_strength_contribution_jsonb"),
-                          (_WR + "bo_laksana.py", 4219, "SET valence = %s, valence_source = %s"), (_WR + "bo_laksana.py", 4230, "notes=("),
+                          (_WR + "bo_laksana.py", 4003, "_SYNTHESIS_ROLLUP_SQL"), (_WR + "bo_laksana.py", 4033, "_CLEAR_CONTRADICTS_SQL"),
+                          (_WR + "bo_laksana.py", 4041, "_CONTRADICTS_SQL"), (_WR + "bo_laksana.py", 4100, "class BoLaksanaRerankWriter"),
+                          (_WR + "bo_laksana.py", 4155, "payload = _rerank_payload("), (_WR + "bo_laksana.py", 4158, "SET graph_node_strength_contribution_jsonb"),
+                          (_WR + "bo_laksana.py", 4222, "SET valence = %s, valence_source = %s"), (_WR + "bo_laksana.py", 4233, "notes=("),
                           (_L + "L2_bodha/query_signals.ts", 571, "bodha_msr_signals")],
     "ph_phaladesa": [(_WR + "ph_phaladesa.py", 94, "def _build_deterministic_narration"), (_WR + "ph_phaladesa.py", 103, "domain rests on {rec.anchor_count}"),
                      (_WR + "ph_phaladesa.py", 107, "No predictive anchors were derived"), (_WR + "ph_phaladesa.py", 110, "assessed magnitude of effect"),
@@ -1366,7 +1366,7 @@ CITATION_DECISIONS = json.loads(r"""
   "cites": [
    [
     "platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py",
-    3246,
+    3245,
     "f\"Navamsha D9 cross-check: {"
    ],
    [
@@ -2124,12 +2124,12 @@ CITATION_DECISIONS = json.loads(r"""
   "cites": [
    [
     "platform/python-sidecar/ga_writers/ga_strength_writer.py",
-    956,
+    942,
     "f\"{graha_name} required shad"
    ],
    [
     "platform/python-sidecar/ga_writers/ga_strength_writer.py",
-    993,
+    979,
     "f\"{graha_name} shadbala rati"
    ]
   ],
@@ -2835,7 +2835,7 @@ def test_citation_composed_values_are_really_stated_in_the_declared_assets():
             ("bo_karanajala", _WR + "bo_karanajala.py", 804, "sign_num"),
             ("bo_upaya", _WR + "bo_upaya.py", 1824, "len(resonances)"),
             ("bo_yantra_mechanism", _WR + "bo_yantra_mechanism.py", 575, "verdict.valence"),
-            ("ga_strength", _GW + "ga_strength_writer.py", 993, "ratio"),
+            ("ga_strength", _GW + "ga_strength_writer.py", 979, "ratio"),
             ("ga_panchanga", _GW + "ga_panchanga_writer.py", 400, "tithi_num"),
             ("ga_structural", _GW + "ga_structural_writer.py", 4756, "effective_dignity_score")):
         sites = [x for x in nw.citation_sites(_ctree(path)) if x[0] == ln and x[2] == "composed"]
@@ -2844,7 +2844,7 @@ def test_citation_composed_values_are_really_stated_in_the_declared_assets():
                for e, _ in nw.fstring_interpolations(x)}
         assert expr in got, (asset, ln, sorted(got))
     # numbers shaped into the text by a format spec (ga_structural :4756, ga_strength :993)
-    for path, ln in ((_GW + "ga_structural_writer.py", 4756), (_GW + "ga_strength_writer.py", 993)):
+    for path, ln in ((_GW + "ga_structural_writer.py", 4756), (_GW + "ga_strength_writer.py", 979)):
         site = next(x for x in nw.citation_sites(_ctree(path)) if x[0] == ln)
         specs = [sp for x in ast.walk(ast.parse(site[3], mode="eval")) if isinstance(x, ast.JoinedStr)
                  for _, sp in nw.fstring_interpolations(x)]
