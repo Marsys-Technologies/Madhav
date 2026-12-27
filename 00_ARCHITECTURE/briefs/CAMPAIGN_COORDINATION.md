@@ -60,7 +60,7 @@ cutover wave (its W6), UTKARṢA yields otherwise.
 
 | # | campaign | purpose | started (IST) | expiry (IST) | status |
 |---|---|---|---|---|---|
-| L-MADHAV-BTR-SCREEN-20261227 | Madhav / Codex | Local source only codex/btr-safety-screen from d9235ac07, rectification containment, screen, tests, migration 1423 draft. No production, chart changes or deployment. | 2026-12-27 22:39 IST | 2026-12-28 01:39 IST | **ACTIVE** |
+| L-MADHAV-BTR-SCREEN-20261227 | Madhav / Codex | Local source only codex/btr-safety-screen from d9235ac07, rectification containment, screen, tests, migration 1423 draft. No production, chart changes or deployment. | 2026-12-27 22:39 IST | 2026-12-28 01:39 IST | **RELEASED** (2026-12-27 23:06 IST, local only) |
 | L-MADHAV-D2-RUN-ASSETS-OWNER-20261115 | Madhav consolidation | Sole Lead: exact16path Build run-assets owner plus qualified IC03 dormant pane/children retirement; no runtime operation | 2026-11-15 11:20 IST | 2026-11-15 14:20 IST | CLOSED |
 | L-MADHAV-FINAL-DOCUMENT-RECONCILIATION-20261115 | Madhav consolidation | Head L: one actual final documentary reconciliation; six exact document paths; no runtime/source operation | 2026-11-15 10:15 IST | 2026-11-15 10:35 IST | RELEASED |
 | L-MADHAV-SR095-FINAL-20261115 | Madhav consolidation | ONE current-final SR095 Web traffic-only recovery; Head L operator, Audit output observer | 2026-11-15 08:19 IST | 2026-11-15 08:39 IST | RELEASED |
