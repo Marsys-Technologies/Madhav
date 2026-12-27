@@ -60,6 +60,7 @@ cutover wave (its W6), UTKARṢA yields otherwise.
 
 | # | campaign | purpose | started (IST) | expiry (IST) | status |
 |---|---|---|---|---|---|
+| L-MADHAV-BTR-KP-INTERVALS-20261228 | Madhav / Codex | Offline KP intervals, safeguards, checks and docs in codex/btr-safety-screen only. No release, production or chart changes. | 2026-12-28 03:06 IST | 2026-12-28 06:06 IST | **ACTIVE** |
 | L-MADHAV-BTR-PROFILES-20261228 | Madhav / Codex | Offline BTR source profiles, checks and docs in codex/btr-safety-screen only. No deployment, chart changes or production. | 2026-12-28 01:35 IST | 2026-12-28 04:35 IST | **RELEASED** (2026-12-28 01:43 IST, local only) |
 | L-MADHAV-BTR-CLOCK-20261227 | Madhav / Codex | Offline sub-minute BTR and clock reconciliation, tests and docs only in codex/btr-safety-screen. No release, production or chart changes. | 2026-12-27 23:23 IST | 2026-12-28 02:23 IST | **RELEASED** (2026-12-27 23:31 IST, local only) |
 | L-MADHAV-BTR-SCREEN-20261227 | Madhav / Codex | Local source only codex/btr-safety-screen from d9235ac07, rectification containment, screen, tests, migration 1423 draft. No production, chart changes or deployment. | 2026-12-27 22:39 IST | 2026-12-28 01:39 IST | **RELEASED** (2026-12-27 23:06 IST, local only) |
