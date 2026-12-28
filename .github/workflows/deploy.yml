@@ -1574,7 +1574,6 @@ jobs:
             echo "tag=$suffix"
             echo "revision=amjis-web-$suffix"
           } >> "$GITHUB_OUTPUT"
-
       # A cancelled run never reaches "Remove web candidate tag", and a tagged
       # revision keeps a min-instance warm indefinitely. Deploys on main are
       # serialized, so any other probe-* tag is stale. Never fails the deploy.
@@ -1682,7 +1681,6 @@ jobs:
             MARSYS_AI_KEK_V1=marsys-ai-kek-v1:1
             MARSYS_AI_FINGERPRINT_SECRET=marsys-ai-fingerprint-secret:1
             MARSYS_AI_CLI_BRIDGE_TOKEN=marsys-ai-cli-bridge-token:1
-
       - name: Resolve web candidate URL
         id: web-candidate-url
         env:
@@ -1702,7 +1700,6 @@ jobs:
           SMOKE_WEB_URL: ${{ steps.web-candidate-url.outputs.url }}
         run: |
           bash scripts/operator/end_to_end_smoke.sh
-
       - name: Pūrṇa inquiry signing and RLS candidate canary
         env:
           SMOKE_WEB_URL: ${{ steps.web-candidate-url.outputs.url }}
@@ -1770,7 +1767,6 @@ jobs:
             --remove-tags="$CANDIDATE_TAG" \
             --quiet
       # ── /A-S8: deploy + smoke + promote ──────────────────────────────────────
-
       - name: Show deployment URL
         env:
           DEPLOY_URL: ${{ steps.deploy.outputs.url }}
@@ -1838,7 +1834,6 @@ jobs:
           sha: ${{ env.DEPLOY_SHA }}
           regenerate: ${{ github.event_name == 'workflow_dispatch' && inputs.ci_gate == 'EMERGENCY-OVERRIDE-CI-NOT-GREEN' }}
 
-
       # #2159: workflow_run.head_sha can resolve to a stale commit under
       # fast-merging queues -- guard against silently building/deploying
       # from the wrong source (see migrate/deploy-web's identical step).
@@ -1850,7 +1845,6 @@ jobs:
             exit 1
           fi
           echo "Deploying immutable source SHA $ACTUAL_SHA"
-
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
@@ -1862,7 +1856,6 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
-
       - name: Build and push sidecar image
         uses: ./.github/actions/build-verified-cgm-image
         with:
@@ -1888,7 +1881,6 @@ jobs:
             echo "tag=$suffix"
             echo "revision=amjis-sidecar-$suffix"
           } >> "$GITHUB_OUTPUT"
-
       # See "Sweep stale web candidate tags".
       - name: Sweep stale sidecar candidate tags
         env:
@@ -1939,7 +1931,6 @@ jobs:
               '.status.traffic[] | select(.tag == $tag) | .url')
           test -n "$candidate_url"
           echo "url=$candidate_url/internal/nirmana/probe" >> "$GITHUB_OUTPUT"
-
       # The Actions identity never reads PYTHON_SIDECAR_API_KEY. Secret Manager
       # mounts it directly into this one-task Cloud Run Job under the existing
       # sidecar runtime service account, which already has secretAccessor.
@@ -1968,7 +1959,6 @@ jobs:
             --region=${{ env.DEPLOY_REGION }} \
             --wait \
             --quiet
-
       # No earlier step changes service traffic. Any build, deploy, job setup, or
       # real-probe failure stops here and leaves the previously serving revision.
       - name: Promote verified sidecar candidate
@@ -2044,7 +2034,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ env.DEPLOY_SHA }}
-
       # Pre-cutover source trees use their original committed outputs and CI guards.
       # Emergency dispatch regenerates locally: no CI run/artifact service is required.
       - name: Find verified generated artifact for this source
@@ -2097,7 +2086,6 @@ jobs:
             exit 1
           fi
           echo "Deploying immutable source SHA $ACTUAL_SHA"
-
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
@@ -2106,7 +2094,6 @@ jobs:
 
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker ${{ env.DEPLOY_REGION }}-docker.pkg.dev --quiet
-
       - name: Copy governance files into MCP build context
         run: |
           mkdir -p platform-mcp/00_ARCHITECTURE
@@ -2115,7 +2102,6 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
-
       - name: Build and push MCP image (Artifact Registry, not gcr.io)
         id: mcp-image
         uses: docker/build-push-action@v6
@@ -2152,7 +2138,6 @@ jobs:
         env:
           KEEP_TAG: ${{ steps.mcp-candidate.outputs.tag }}
         run: python3 platform/scripts/ci/sweep_stale_candidate_tags.py --service amjis-mcp --keep "$KEEP_TAG"
-
       - name: Deploy MCP to Cloud Run (IAM-gated, least-priv SA)
         id: deploy
         uses: google-github-actions/deploy-cloudrun@v2
@@ -2278,7 +2263,6 @@ jobs:
               '.status.traffic[] | select(.tag == $tag) | .url')
           test -n "$candidate_url"
           echo "url=$candidate_url" >> "$GITHUB_OUTPUT"
-
       # NOTE on the runner-side fetch below: server.ts never reads MCP_CANARY_KEY
       # as a container env var — Bearer keys are
       # validated by call-through to amjis-web's /api/mcp/keys/validate (auth.ts), not
@@ -2328,7 +2312,6 @@ jobs:
               echo "::error::MCP health did not attest the exact zero-traffic candidate."
               exit 1
             }
-
       # Pūrṇa Anveṣaṇa: this MCP revision registers tools whose durable job and
       # raw-lifecycle stores are served by the matching amjis-web revision. The
       # two images still build in parallel, but MCP traffic must not move first.
@@ -2407,7 +2390,6 @@ jobs:
               echo "::error::Candidate MCP did not reach the authenticated durable-store miss path."
               exit 1
             }
-
       - name: Promote verified MCP candidate
         if: success()
         env:
@@ -2429,7 +2411,6 @@ jobs:
             --region=${{ env.DEPLOY_REGION }} \
             --remove-tags="$CANDIDATE_TAG" \
             --quiet
-
       - name: Show deployment URL
         env:
           DEPLOY_URL: ${{ steps.deploy.outputs.url }}
@@ -2507,7 +2488,6 @@ jobs:
           sha: ${{ env.DEPLOY_SHA }}
           regenerate: ${{ github.event_name == 'workflow_dispatch' && inputs.ci_gate == 'EMERGENCY-OVERRIDE-CI-NOT-GREEN' }}
 
-
       # #2159: workflow_run.head_sha can resolve to a stale commit under
       # fast-merging queues -- guard against silently building/deploying
       # from the wrong source (see migrate/deploy-web's identical step).
@@ -2525,7 +2505,6 @@ jobs:
         with:
           workload_identity_provider: ${{ env.WIF_PROVIDER }}
           service_account: ${{ env.WIF_SERVICE_ACCOUNT }}
-
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker ${{ env.DEPLOY_REGION }}-docker.pkg.dev --quiet
 
