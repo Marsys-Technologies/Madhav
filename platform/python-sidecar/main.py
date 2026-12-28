@@ -9,6 +9,7 @@ from routers import pyhora as pyhora_router
 from routers import prashna as prashna_router
 from routers import brahmagyan_almanac as almanac_router
 from routers import nirmana_probe as nirmana_probe_router
+from routers import btr as btr_router
 load_dotenv()
 
 app = FastAPI(title="MARSYS-JIS Compute Sidecar", version="1.0.0")
@@ -34,6 +35,7 @@ def verify_api_key(x_api_key: str = Header(default="")):
         raise HTTPException(status_code=401, detail="Invalid API key")
 
 
+app.include_router(btr_router.router, prefix="/api/compute")
 app.include_router(ephemeris.router, prefix="/ephemeris", dependencies=[Depends(verify_api_key)])
 app.include_router(events.router, prefix="/event_chart_states", dependencies=[Depends(verify_api_key)])
 app.include_router(sade_sati.router, prefix="/sade_sati", dependencies=[Depends(verify_api_key)])

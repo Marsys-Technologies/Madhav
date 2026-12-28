@@ -365,13 +365,13 @@ describe('Nav role-gates (pure helper)', () => {
 
   it('super_admin sees a single Operations entry', () => {
     const keys = visibleNavItems('super_admin').map((i) => i.key)
-    expect(keys).toEqual(['roster', 'panchang', 'admin'])
+    expect(keys).toEqual(['roster', 'btr', 'panchang', 'admin'])
   })
 
-  it('guest sees only Roster + Panchang — no admin surfaces', () => {
+  it('guest sees Roster, BTR and Panchang — no admin surfaces', () => {
     const items = visibleNavItems('guest')
     const keys = items.map((i) => i.key)
-    expect(keys).toEqual(['roster', 'panchang'])
+    expect(keys).toEqual(['roster', 'btr', 'panchang'])
     expect(items.every((i) => !i.admin)).toBe(true)
   })
 
