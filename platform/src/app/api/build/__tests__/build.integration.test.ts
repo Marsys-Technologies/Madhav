@@ -1,32 +1,8 @@
-/**
- * @integration-test
- *
- * D-Stream Build API Routes — Integration Test Suite
- * Session: D-09 [BUILD-ORCH-D-09]
- *
- * Covers all 8 D-stream API routes end-to-end against a real PostgreSQL DB.
- *
- * Prerequisites:
- *   - DB_URL or DATABASE_URL env var pointing to a test database.
- *   - Migrations 121–127 applied (builds, build_steps, engine_versions,
- *     build_engine_versions, build_notifications, charts, pyramid_layers tables).
- *   - Firebase auth is mocked; the mock is always injected before each test.
- *   - Cloud Tasks / Cloud Run are mocked — no external calls.
- *
- * Run:
- *   DB_URL=postgresql://user:pass@host/db vitest run \
- *     --testPathPattern=build.integration
- *
- * Routes under test:
- *   1. POST /api/build/start           — creates build + 14 build_steps rows
- *   2. POST /api/build/cancel/[buildId] — transitions to cancelling
- *   3. GET  /api/build/active          — in-progress builds with progress_pct
- *   4. GET  /api/build/recent          — unseen completed builds (24h window)
- *   6. GET  /api/conversations/[id]/active-ayanamshas — J-01 graceful degradation
- *   7. GET  /api/charts/[id]/ayanamsha-status         — 5-ayanamsha per-chart state
- *   8. POST /api/clients/create        — hardened with rate-limit + idempotency
+/** @integration-test
+ * Check compatibility notices independently of the database. Exercise the
+ * remaining chart and conversation handlers against disposable PostgreSQL.
+ * Current build orchestration is tested under api/cockpit/runs.
  */
-
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
 import { randomUUID } from 'crypto'
 
@@ -36,35 +12,8 @@ const DB_AVAILABLE = !!(process.env.DB_URL || process.env.DATABASE_URL)
 
 // ─── Module-level mocks (hoisted so routes pick them up) ─────────────────────
 
-const {
-  mockGetServerUser,
-  mockEnqueueBuild,
-  mockInvokeBuildJob,
-  mockRecordBuildEvent,
-  mockGetFlag,
-} = vi.hoisted(() => ({
-  mockGetServerUser: vi.fn(),
-  mockEnqueueBuild: vi.fn(),
-  mockInvokeBuildJob: vi.fn(),
-  mockRecordBuildEvent: vi.fn(),
-  mockGetFlag: vi.fn(),
-}))
-
+const mockGetServerUser = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/firebase/server', () => ({ getServerUser: mockGetServerUser }))
-vi.mock('@/lib/build/trigger', () => ({ enqueueBuild: mockEnqueueBuild }))
-vi.mock('@/lib/build/jobInvoker', () => ({ invokeBuildJob: mockInvokeBuildJob }))
-vi.mock('@/lib/build/events', () => ({ recordBuildEvent: mockRecordBuildEvent }))
-vi.mock('@/lib/config', () => ({ getFlag: mockGetFlag }))
-
-// Real DB client — NOT mocked.  Tests talk to the real database.
-// The @/lib/auth/authorizeChartAccess module is also real so that it exercises
-// the real SQL permission resolver against seeded rows.
-vi.mock('@/lib/auth/authorizeChartAccess', async () => {
-  const actual = await vi.importActual<
-    typeof import('@/lib/auth/authorizeChartAccess')
-  >('@/lib/auth/authorizeChartAccess')
-  return actual
-})
 
 // ─── Route imports (after mocks) ─────────────────────────────────────────────
 
@@ -115,9 +64,9 @@ async function seedProfile(
   role: 'guest' | 'super_admin' = 'guest',
 ): Promise<string> {
   await query(
-    `INSERT INTO profiles (uid, role, email)
+    `INSERT INTO profiles (id, role, email)
      VALUES ($1, $2, $3)
-     ON CONFLICT (uid) DO UPDATE SET role = EXCLUDED.role`,
+     ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role`,
     [uid, role, `${uid}@test.marsys`],
   )
   return uid
@@ -130,81 +79,13 @@ async function seedProfile(
 async function seedChart(ownerUid: string, name = 'Integration Test Chart'): Promise<string> {
   const chartId = randomUUID()
   await query(
-    `INSERT INTO charts (id, owner_id, name, birth_date, birth_time, lat, lon, tz_offset)
-     VALUES ($1, $2, $3, '1990-01-01', '12:00', 0.0, 0.0, 0.0)`,
+    `INSERT INTO charts (id, chart_id, owner_id, name, birth_date, birth_time, birth_lat, birth_lng, birth_place)
+     VALUES ($1, $1, $2, $3, '1990-01-01', '12:00', 0.0, 0.0, 'Test')`,
     [chartId, ownerUid, name],
   )
   return chartId
 }
 
-/**
- * Seed a builds row with specified status + ayanamshas.
- * Returns the build_id.
- */
-async function seedBuild(opts: {
-  chartId: string
-  ownerUid: string
-  status?: string
-  ayanamshas?: string[]
-  finishedAt?: string
-  failedAt?: string
-  engineVersion?: string
-}): Promise<string> {
-  const {
-    chartId,
-    ownerUid,
-    status = 'complete',
-    ayanamshas = ['lahiri', 'true_chitra', 'kp', 'raman', 'surya_siddhanta'],
-    finishedAt = null,
-    failedAt = null,
-    engineVersion = null,
-  } = opts
-
-  const buildId = randomUUID()
-  await query(
-    `INSERT INTO builds (build_id, chart_id, triggered_by_uid, status, ayanamshas,
-       finished_at, failed_at, engine_version)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8)`,
-    [
-      buildId,
-      chartId,
-      ownerUid,
-      status,
-      JSON.stringify(ayanamshas),
-      finishedAt,
-      failedAt,
-      engineVersion,
-    ],
-  )
-  return buildId
-}
-
-/**
- * Seed build_steps rows for a build.
- */
-async function seedBuildSteps(
-  buildId: string,
-  stepsComplete: number,
-  stepsTotal: number,
-): Promise<void> {
-  for (let i = 0; i < stepsTotal; i++) {
-    const stepStatus = i < stepsComplete ? 'complete' : 'pending'
-    await query(
-      `INSERT INTO build_steps (build_id, step_index, asset_key, status)
-       VALUES ($1, $2, $3, $4)`,
-      [buildId, i, `asset_${i}`, stepStatus],
-    )
-  }
-}
-
-/**
- * Seed an engine_versions row. Returns the version_id.
- */
-
-/**
- * Seed a conversation row associated with an optional chart.
- * Returns the conversation id.
- */
 async function seedConversation(opts: {
   userId: string
   chartId?: string
@@ -218,40 +99,23 @@ async function seedConversation(opts: {
   // test DBs).  We attempt the richer INSERT first and fall back to the plain one.
   try {
     await query(
-      `INSERT INTO conversations (id, user_id, chart_id, active_ayanamshas)
-       VALUES ($1, $2, $3, $4::jsonb)`,
+      `INSERT INTO conversations (id, user_id, chart_id, module, active_ayanamshas)
+       VALUES ($1, $2, $3, 'consume', $4::jsonb)`,
       [convId, userId, chartId, activeAyanamshas ? JSON.stringify(activeAyanamshas) : null],
     )
   } catch {
     // Column absent — seed without it.
     await query(
-      `INSERT INTO conversations (id, user_id, chart_id) VALUES ($1, $2, $3)`,
+      `INSERT INTO conversations (id, user_id, chart_id, module) VALUES ($1, $2, $3, 'consume')`,
       [convId, userId, chartId],
     )
   }
   return convId
 }
 
-/**
- * Delete test rows created during a test to avoid pollution between runs.
- */
-async function cleanupBuild(buildId: string): Promise<void> {
-  await query('DELETE FROM build_steps WHERE build_id = $1', [buildId])
-  await query('DELETE FROM builds WHERE build_id = $1', [buildId])
-}
-
 async function cleanupChart(chartId: string): Promise<void> {
-  const buildsRes = await query('SELECT build_id FROM builds WHERE chart_id = $1', [chartId])
-  for (const row of buildsRes.rows as Array<{ build_id: string }>) {
-    await cleanupBuild(row.build_id)
-  }
   await query('DELETE FROM pyramid_layers WHERE chart_id = $1', [chartId])
   await query('DELETE FROM charts WHERE id = $1', [chartId])
-}
-
-async function cleanupEngineVersion(versionId: string): Promise<void> {
-  await query('DELETE FROM build_engine_versions WHERE version_id = $1', [versionId])
-  await query('DELETE FROM engine_versions WHERE version_id = $1', [versionId])
 }
 
 async function cleanupConversation(convId: string): Promise<void> {
@@ -260,21 +124,34 @@ async function cleanupConversation(convId: string): Promise<void> {
 
 // ─── Suite ───────────────────────────────────────────────────────────────────
 
+describe('retired build routes', () => {
+  it.each([
+    ['start', POST_START, 'POST /api/cockpit/runs'],
+    ['cancel', POST_CANCEL, 'POST /api/cockpit/runs/[id]/stop'],
+    ['active', GET_ACTIVE, 'GET /api/cockpit/runs/active'],
+    ['recent', GET_RECENT, 'GET /api/cockpit/runs/active'],
+  ] as const)('%s returns 410 and names its replacement', async (_name, handler, destination) => {
+    const response = await handler()
+    expect(response.status).toBe(410)
+    expect(await response.json()).toEqual({ code: 'ENDPOINT_GONE', error: expect.stringContaining(destination) })
+  })
+})
+
 describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', () => {
   // Shared test UIDs — deterministic so profile cleanup is easy.
   const OWNER_UID = `integration-test-owner-${Date.now()}`
+  const CREATE_UID = `integration-test-create-${randomUUID()}`
   const ADMIN_UID = `integration-test-admin-${Date.now()}`
   const STRANGER_UID = `integration-test-stranger-${Date.now()}`
 
   // Tracked resource IDs for cleanup.
   const trackedCharts: string[] = []
-  const trackedBuilds: string[] = []
-  const trackedEngineVersions: string[] = []
   const trackedConversations: string[] = []
 
   beforeAll(async () => {
     // Seed profiles once for the entire suite.
     await seedProfile(OWNER_UID, 'guest')
+    await seedProfile(CREATE_UID, 'guest')
     await seedProfile(ADMIN_UID, 'super_admin')
     await seedProfile(STRANGER_UID, 'guest')
   })
@@ -284,17 +161,12 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
     for (const id of trackedConversations) {
       await cleanupConversation(id).catch(() => {})
     }
-    for (const id of trackedBuilds) {
-      await cleanupBuild(id).catch(() => {})
-    }
     for (const id of trackedCharts) {
       await cleanupChart(id).catch(() => {})
     }
-    for (const id of trackedEngineVersions) {
-      await cleanupEngineVersion(id).catch(() => {})
-    }
     // Clean up profiles last.
-    await query('DELETE FROM profiles WHERE uid IN ($1, $2, $3)', [
+    await query('DELETE FROM profiles WHERE id IN ($1, $2, $3, $4)', [
+      CREATE_UID,
       OWNER_UID,
       ADMIN_UID,
       STRANGER_UID,
@@ -303,412 +175,14 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
 
   beforeEach(() => {
     mockGetServerUser.mockReset()
-    mockEnqueueBuild.mockReset()
-    mockInvokeBuildJob.mockReset()
-    mockRecordBuildEvent.mockReset()
-    mockGetFlag.mockReset()
-    // Feature flag ON by default for all tests.
-    mockGetFlag.mockImplementation(
-      (name: string) => name === 'BUILD_TRIGGER_ENABLED',
-    )
-    // Cloud Tasks mock — returns a predictable build_id and task_name.
-    mockEnqueueBuild.mockImplementation(
-      async (payload: { chartId: string; ayanamshaRole?: string; triggeredBy: string }) => ({
-        buildId: `it-build-${Date.now()}`,
-        taskName: `projects/test/locations/us-central1/queues/q/tasks/t-${Date.now()}`,
-        payload,
-      }),
-    )
   })
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // Route 1: POST /api/build/start
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  describe('Route 1 — POST /api/build/start', () => {
-    it('[IT-R1-01] creates a builds row and 14 build_steps for the chart owner', async () => {
-      const chartId = await seedChart(OWNER_UID, 'R1 Test Chart')
-      trackedCharts.push(chartId)
-
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await POST_START()
-
-      expect(res.status).toBe(200)
-      const body = (await res.json()) as {
-        build_id: string
-        chart_id: string
-        step_count: number
-        status: string
-        ayanamshas: string[]
-      }
-
-      expect(body.build_id).toBeTruthy()
-      expect(body.chart_id).toBe(chartId)
-      expect(body.step_count).toBe(14)
-      expect(body.status).toBe('queued')
-      expect(Array.isArray(body.ayanamshas)).toBe(true)
-
-      // Verify the builds row landed in the DB.
-      const buildsRes = await query(
-        'SELECT build_id, status, chart_id FROM builds WHERE build_id = $1',
-        [body.build_id],
-      )
-      expect(buildsRes.rows).toHaveLength(1)
-      expect((buildsRes.rows[0] as { status: string }).status).toBe('queued')
-
-      // Verify exactly 14 build_steps rows.
-      const stepsRes = await query(
-        'SELECT COUNT(*) AS cnt FROM build_steps WHERE build_id = $1',
-        [body.build_id],
-      )
-      const cnt = Number((stepsRes.rows[0] as { cnt: string }).cnt)
-      expect(cnt).toBe(14)
-
-      trackedBuilds.push(body.build_id)
-    })
-
-    it('[IT-R1-02] defaults to all 5 ayanamshas when ayanamshas[] not provided', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await POST_START()
-      expect(res.status).toBe(200)
-      const body = (await res.json()) as { ayanamshas: string[]; build_id: string }
-      expect(body.ayanamshas).toHaveLength(5)
-      trackedBuilds.push(body.build_id)
-    })
-
-    it('[IT-R1-03] 401 when unauthenticated', async () => {
-      mockGetServerUser.mockResolvedValue(null)
-      const res = await POST_START()
-      expect(res.status).toBe(401)
-    })
-
-    it('[IT-R1-04] 403 when caller has view-only grant on the chart', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      // Seed a view grant for STRANGER_UID.
-      await query(
-        `INSERT INTO chart_grants (chart_id, uid, permission)
-         VALUES ($1, $2, 'view')
-         ON CONFLICT DO NOTHING`,
-        [chartId, STRANGER_UID],
-      )
-      mockGetServerUser.mockResolvedValue({ uid: STRANGER_UID })
-
-      const res = await POST_START()
-      expect(res.status).toBe(403)
-    })
-
-    it('[IT-R1-05] 503 when BUILD_TRIGGER_ENABLED flag is off', async () => {
-      mockGetFlag.mockReturnValue(false)
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await POST_START()
-      expect(res.status).toBe(503)
-      const body = (await res.json()) as { error: string }
-      expect(body.error).toBe('build_trigger_disabled')
-    })
-
-    it('[IT-R1-06] super_admin can trigger a build on any chart', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      mockGetServerUser.mockResolvedValue({ uid: ADMIN_UID })
-
-      const res = await POST_START()
-      expect(res.status).toBe(200)
-      const body = (await res.json()) as { build_id: string }
-      trackedBuilds.push(body.build_id)
-    })
-  })
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // Route 2: POST /api/build/cancel/[buildId]
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  describe('Route 2 — POST /api/build/cancel/[buildId]', () => {
-    it('[IT-R2-01] transitions a queued build to cancelling and persists in DB', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      const buildId = await seedBuild({ chartId, ownerUid: OWNER_UID, status: 'queued' })
-      trackedBuilds.push(buildId)
-
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await POST_CANCEL()
-      expect(res.status).toBe(200)
-      const body = (await res.json()) as { message: string; build_id: string }
-      expect(body.message).toBe('Cancellation requested')
-      expect(body.build_id).toBe(buildId)
-
-      // Verify DB persisted the cancelling status.
-      const dbRes = await query(
-        'SELECT status FROM builds WHERE build_id = $1',
-        [buildId],
-      )
-      expect((dbRes.rows[0] as { status: string }).status).toBe('cancelling')
-    })
-
-    it('[IT-R2-02] 409 when build is already in terminal complete state', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      const buildId = await seedBuild({ chartId, ownerUid: OWNER_UID, status: 'complete' })
-      trackedBuilds.push(buildId)
-
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await POST_CANCEL()
-      expect(res.status).toBe(409)
-      const body = (await res.json()) as { current_status: string }
-      expect(body.current_status).toBe('complete')
-    })
-
-    it('[IT-R2-03] 200 idempotent when already cancelling — no DB UPDATE', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      const buildId = await seedBuild({ chartId, ownerUid: OWNER_UID, status: 'cancelling' })
-      trackedBuilds.push(buildId)
-
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await POST_CANCEL()
-      expect(res.status).toBe(200)
-      const body = (await res.json()) as { message: string }
-      expect(body.message).toBe('Cancellation already in progress')
-
-      // Verify DB status unchanged.
-      const dbRes = await query(
-        'SELECT status FROM builds WHERE build_id = $1',
-        [buildId],
-      )
-      expect((dbRes.rows[0] as { status: string }).status).toBe('cancelling')
-    })
-
-    it('[IT-R2-04] 403 when caller does not own the build', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      const buildId = await seedBuild({ chartId, ownerUid: OWNER_UID, status: 'running' })
-      trackedBuilds.push(buildId)
-
-      mockGetServerUser.mockResolvedValue({ uid: STRANGER_UID })
-
-      const res = await POST_CANCEL()
-      expect(res.status).toBe(403)
-    })
-
-    it('[IT-R2-05] super_admin can cancel another user\'s running build', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      const buildId = await seedBuild({ chartId, ownerUid: OWNER_UID, status: 'running' })
-      trackedBuilds.push(buildId)
-
-      mockGetServerUser.mockResolvedValue({ uid: ADMIN_UID })
-
-      const res = await POST_CANCEL()
-      expect(res.status).toBe(200)
-    })
-  })
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // Route 3: GET /api/build/active
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  describe('Route 3 — GET /api/build/active', () => {
-    it('[IT-R3-01] 200 with empty array when no active builds exist for user', async () => {
-      // Create a user with no builds.
-      const isolatedUid = `it-active-empty-${Date.now()}`
-      await seedProfile(isolatedUid)
-      mockGetServerUser.mockResolvedValue({ uid: isolatedUid })
-
-      const res = await GET_ACTIVE()
-      expect(res.status).toBe(200)
-      const body = await res.json()
-      expect(Array.isArray(body)).toBe(true)
-      expect(body).toHaveLength(0)
-
-      await query('DELETE FROM profiles WHERE uid = $1', [isolatedUid]).catch(() => {})
-    })
-
-    it('[IT-R3-02] active endpoint returns queued build with correct progress_pct', async () => {
-      const chartId = await seedChart(OWNER_UID, 'Active Route Chart')
-      trackedCharts.push(chartId)
-      const buildId = await seedBuild({
-        chartId,
-        ownerUid: OWNER_UID,
-        status: 'queued',
-      })
-      trackedBuilds.push(buildId)
-      await seedBuildSteps(buildId, 7, 14)
-
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await GET_ACTIVE()
-      expect(res.status).toBe(200)
-      const body = (await res.json()) as Array<{
-        build_id: string
-        status: string
-        progress_pct: number
-        steps_complete: number
-        steps_total: number
-      }>
-
-      const found = body.find((b) => b.build_id === buildId)
-      expect(found).toBeDefined()
-      expect(found!.status).toBe('queued')
-      expect(found!.steps_complete).toBe(7)
-      expect(found!.steps_total).toBe(14)
-      expect(found!.progress_pct).toBe(50)
-    })
-
-    it('[IT-R3-03] only queued/running/cancelling builds appear (not complete/failed)', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      const activeBuildId = await seedBuild({ chartId, ownerUid: OWNER_UID, status: 'running' })
-      const completeBuildId = await seedBuild({ chartId, ownerUid: OWNER_UID, status: 'complete' })
-      trackedBuilds.push(activeBuildId, completeBuildId)
-
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await GET_ACTIVE()
-      const body = (await res.json()) as Array<{ build_id: string }>
-      const ids = body.map((b) => b.build_id)
-
-      expect(ids).toContain(activeBuildId)
-      expect(ids).not.toContain(completeBuildId)
-    })
-
-    it('[IT-R3-04] response item shape contains required fields', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      const buildId = await seedBuild({ chartId, ownerUid: OWNER_UID, status: 'running' })
-      trackedBuilds.push(buildId)
-      await seedBuildSteps(buildId, 3, 14)
-
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-      const res = await GET_ACTIVE()
-      const body = (await res.json()) as Array<Record<string, unknown>>
-      const item = body.find((b) => b.build_id === buildId)
-      expect(item).toBeDefined()
-      expect(item).toHaveProperty('build_id')
-      expect(item).toHaveProperty('chart_id')
-      expect(item).toHaveProperty('ayanamshas')
-      expect(item).toHaveProperty('status')
-      expect(item).toHaveProperty('queued_at')
-      expect(item).toHaveProperty('progress_pct')
-      expect(Array.isArray(item!.ayanamshas)).toBe(true)
-    })
-
-    it('[IT-R3-05] Cache-Control: max-age=5 present on response', async () => {
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-      const res = await GET_ACTIVE()
-      expect(res.headers.get('Cache-Control')).toBe('max-age=5')
-    })
-  })
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // Route 4: GET /api/build/recent
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  describe('Route 4 — GET /api/build/recent', () => {
-    it('[IT-R4-01] returns a complete build finished 1h ago', async () => {
-      const chartId = await seedChart(OWNER_UID, 'Recent Route Chart')
-      trackedCharts.push(chartId)
-      const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString()
-      const buildId = await seedBuild({
-        chartId,
-        ownerUid: OWNER_UID,
-        status: 'complete',
-        finishedAt: oneHourAgo,
-      })
-      trackedBuilds.push(buildId)
-
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await GET_RECENT()
-      expect(res.status).toBe(200)
-      const body = (await res.json()) as Array<{ build_id: string; status: string }>
-      const found = body.find((b) => b.build_id === buildId)
-      expect(found).toBeDefined()
-      expect(found!.status).toBe('complete')
-    })
-
-    it('[IT-R4-02] does NOT return builds older than 24h', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      const thirtyHoursAgo = new Date(Date.now() - 30 * 60 * 60 * 1000).toISOString()
-      const buildId = await seedBuild({
-        chartId,
-        ownerUid: OWNER_UID,
-        status: 'complete',
-        finishedAt: thirtyHoursAgo,
-      })
-      trackedBuilds.push(buildId)
-
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await GET_RECENT()
-      const body = (await res.json()) as Array<{ build_id: string }>
-      const found = body.find((b) => b.build_id === buildId)
-      expect(found).toBeUndefined()
-    })
-
-    it('[IT-R4-03] includes failed build with error_summary in the window', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      const failedAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
-      // The builds table uses a failed_at column for failed builds.
-      const buildId = await seedBuild({
-        chartId,
-        ownerUid: OWNER_UID,
-        status: 'failed',
-        failedAt,
-      })
-      trackedBuilds.push(buildId)
-
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await GET_RECENT()
-      const body = (await res.json()) as Array<{ build_id: string; status: string }>
-      const found = body.find((b) => b.build_id === buildId)
-      expect(found).toBeDefined()
-      expect(found!.status).toBe('failed')
-    })
-
-    it('[IT-R4-04] active builds (queued/running) are NOT returned', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      const runningId = await seedBuild({ chartId, ownerUid: OWNER_UID, status: 'running' })
-      trackedBuilds.push(runningId)
-
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-      const res = await GET_RECENT()
-      const body = (await res.json()) as Array<{ build_id: string }>
-      expect(body.find((b) => b.build_id === runningId)).toBeUndefined()
-    })
-
-    it('[IT-R4-05] Cache-Control: no-store present on response', async () => {
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-      const res = await GET_RECENT()
-      expect(res.headers.get('Cache-Control')).toBe('no-store')
-    })
-
-    it('[IT-R4-06] 401 when unauthenticated', async () => {
-      mockGetServerUser.mockResolvedValue(null)
-      const res = await GET_RECENT()
-      expect(res.status).toBe(401)
-    })
-  })
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // Route 6: GET /api/conversations/[id]/active-ayanamshas
-  // ═══════════════════════════════════════════════════════════════════════════
 
   describe('Route 6 — GET /api/conversations/[id]/active-ayanamshas', () => {
 
     it('[IT-R6-01] returns 5 canonical ayanamshas when column absent (J-01 degradation)', async () => {
-      const convId = await seedConversation({ userId: OWNER_UID })
+      const chartId = await seedChart(OWNER_UID)
+      trackedCharts.push(chartId)
+      const convId = await seedConversation({ userId: OWNER_UID, chartId })
       trackedConversations.push(convId)
       mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
 
@@ -728,7 +202,9 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
     })
 
     it('[IT-R6-02] 401 when unauthenticated', async () => {
-      const convId = await seedConversation({ userId: OWNER_UID })
+      const chartId = await seedChart(OWNER_UID)
+      trackedCharts.push(chartId)
+      const convId = await seedConversation({ userId: OWNER_UID, chartId })
       trackedConversations.push(convId)
       mockGetServerUser.mockResolvedValue(null)
 
@@ -743,7 +219,9 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
     })
 
     it('[IT-R6-03] 404 when conversation belongs to a different user', async () => {
-      const convId = await seedConversation({ userId: OWNER_UID })
+      const chartId = await seedChart(OWNER_UID)
+      trackedCharts.push(chartId)
+      const convId = await seedConversation({ userId: OWNER_UID, chartId })
       trackedConversations.push(convId)
       mockGetServerUser.mockResolvedValue({ uid: STRANGER_UID })
 
@@ -758,7 +236,9 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
     })
 
     it('[IT-R6-04] response body contains conversation_id echo', async () => {
-      const convId = await seedConversation({ userId: OWNER_UID })
+      const chartId = await seedChart(OWNER_UID)
+      trackedCharts.push(chartId)
+      const convId = await seedConversation({ userId: OWNER_UID, chartId })
       trackedConversations.push(convId)
       mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
 
@@ -776,7 +256,9 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
     })
 
     it('[IT-R6-05] Cache-Control: max-age=60 on successful response', async () => {
-      const convId = await seedConversation({ userId: OWNER_UID })
+      const chartId = await seedChart(OWNER_UID)
+      trackedCharts.push(chartId)
+      const convId = await seedConversation({ userId: OWNER_UID, chartId })
       trackedConversations.push(convId)
       mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
 
@@ -798,89 +280,6 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
   // ═══════════════════════════════════════════════════════════════════════════
 
   describe('Route 7 — GET /api/charts/[id]/ayanamsha-status', () => {
-    const CANONICAL_ORDER = ['lahiri', 'true_chitra', 'kp', 'raman', 'surya_siddhanta']
-
-    it('[IT-R7-01] returns array of exactly 5 items for a chart with no builds', async () => {
-      const chartId = await seedChart(OWNER_UID, 'Ayanamsha Status Chart')
-      trackedCharts.push(chartId)
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await GET_AYANAMSHA_STATUS(
-        makeReq(`http://localhost/api/charts/${chartId}/ayanamsha-status`, 'GET'),
-        params({ id: chartId }),
-      )
-      expect(res.status).toBe(200)
-      const body = (await res.json()) as Array<{ ayanamsha_id: string; status: string }>
-      expect(body).toHaveLength(5)
-      for (const canonical of CANONICAL_ORDER) {
-        expect(body.some((item) => item.ayanamsha_id === canonical)).toBe(true)
-      }
-    })
-
-    it('[IT-R7-02] all items have status=not_built when no builds exist', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await GET_AYANAMSHA_STATUS(
-        makeReq(`http://localhost/api/charts/${chartId}/ayanamsha-status`, 'GET'),
-        params({ id: chartId }),
-      )
-      const body = (await res.json()) as Array<{ status: string; latest_build_id: unknown }>
-      for (const item of body) {
-        expect(item.status).toBe('not_built')
-        expect(item.latest_build_id).toBeNull()
-      }
-    })
-
-    it('[IT-R7-03] complete build shows status=complete + populated latest_build_id', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      const finishedAt = new Date().toISOString()
-      const buildId = await seedBuild({
-        chartId,
-        ownerUid: OWNER_UID,
-        status: 'complete',
-        ayanamshas: CANONICAL_ORDER,
-        finishedAt,
-      })
-      trackedBuilds.push(buildId)
-      await seedBuildSteps(buildId, 14, 14)
-
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await GET_AYANAMSHA_STATUS(
-        makeReq(`http://localhost/api/charts/${chartId}/ayanamsha-status`, 'GET'),
-        params({ id: chartId }),
-      )
-      const body = (await res.json()) as Array<{
-        ayanamsha_id: string
-        status: string
-        latest_build_id: string | null
-        steps_complete: number
-        steps_total: number
-      }>
-      expect(body).toHaveLength(5)
-      // All should reference the same build.
-      const lahiri = body.find((i) => i.ayanamsha_id === 'lahiri')
-      expect(lahiri).toBeDefined()
-      expect(lahiri!.latest_build_id).toBe(buildId)
-      expect(lahiri!.status).toBe('complete')
-    })
-
-    it('[IT-R7-04] items maintain canonical order in response', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await GET_AYANAMSHA_STATUS(
-        makeReq(`http://localhost/api/charts/${chartId}/ayanamsha-status`, 'GET'),
-        params({ id: chartId }),
-      )
-      const body = (await res.json()) as Array<{ ayanamsha_id: string }>
-      expect(body.map((i) => i.ayanamsha_id)).toEqual(CANONICAL_ORDER)
-    })
-
     it('[IT-R7-05] 401 when unauthenticated', async () => {
       const chartId = await seedChart(OWNER_UID)
       trackedCharts.push(chartId)
@@ -905,36 +304,18 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
       expect(res.status).toBe(404)
     })
 
-    it('[IT-R7-07] super_admin can access charts owned by others', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      mockGetServerUser.mockResolvedValue({ uid: ADMIN_UID })
-
-      const res = await GET_AYANAMSHA_STATUS(
-        makeReq(`http://localhost/api/charts/${chartId}/ayanamsha-status`, 'GET'),
-        params({ id: chartId }),
+    it.each(['owner', 'admin'])('returns the private retirement notice for an authorized %s', async role => {
+      const id = await seedChart(OWNER_UID)
+      trackedCharts.push(id)
+      mockGetServerUser.mockResolvedValue({ uid: role === 'owner' ? OWNER_UID : ADMIN_UID })
+      const response = await GET_AYANAMSHA_STATUS(
+        makeReq(`http://localhost/api/charts/${id}/ayanamsha-status`, 'GET'), params({ id }),
       )
-      expect(res.status).toBe(200)
-    })
-
-    it('[IT-R7-08] Cache-Control: max-age=10 present on successful response', async () => {
-      const chartId = await seedChart(OWNER_UID)
-      trackedCharts.push(chartId)
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
-
-      const res = await GET_AYANAMSHA_STATUS(
-        makeReq(`http://localhost/api/charts/${chartId}/ayanamsha-status`, 'GET'),
-        params({ id: chartId }),
-      )
-      if (res.status === 200) {
-        expect(res.headers.get('Cache-Control')).toBe('max-age=10')
-      }
+      expect(response.status).toBe(410)
+      expect(response.headers.get('Cache-Control')).toBe('no-store')
+      expect(await response.json()).toMatchObject({ error: 'ENDPOINT_GONE', status: 'unavailable' })
     })
   })
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // Route 8: POST /api/clients/create
-  // ═══════════════════════════════════════════════════════════════════════════
 
   describe('Route 8 — POST /api/clients/create', () => {
     const VALID_PAYLOAD = {
@@ -948,7 +329,7 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
     }
 
     it('[IT-R8-01] creates chart row + returns chart_id + redirect_url on valid request', async () => {
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
+      mockGetServerUser.mockResolvedValue({ uid: CREATE_UID })
 
       const res = await POST_CLIENTS_CREATE(
         makeReq('http://localhost/api/clients/create', 'POST', VALID_PAYLOAD),
@@ -961,7 +342,7 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
       }
       expect(typeof body.chart_id).toBe('string')
       expect(body.chart_id).toBeTruthy()
-      expect(body.redirect_url).toBe(`/clients/${body.chart_id}/build`)
+      expect(body.redirect_url).toBe(`/clients/${body.chart_id}/nirmana`)
       expect(body.ayanamshas).toHaveLength(5)
 
       // Verify the row is in the DB.
@@ -972,7 +353,7 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
     })
 
     it('[IT-R8-02] defaults ayanamshas to all 5 when not specified', async () => {
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
+      mockGetServerUser.mockResolvedValue({ uid: CREATE_UID })
 
       const res = await POST_CLIENTS_CREATE(
         makeReq('http://localhost/api/clients/create', 'POST', VALID_PAYLOAD),
@@ -983,11 +364,12 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
     })
 
     it('[IT-R8-03] accepts explicit subset of ayanamshas', async () => {
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
+      mockGetServerUser.mockResolvedValue({ uid: CREATE_UID })
 
       const res = await POST_CLIENTS_CREATE(
         makeReq('http://localhost/api/clients/create', 'POST', {
           ...VALID_PAYLOAD,
+          name: 'Integration Test Subset',
           ayanamshas: ['lahiri', 'kp'],
         }),
       )
@@ -998,7 +380,7 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
     })
 
     it('[IT-R8-04] 422 when birth_date is in the future', async () => {
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
+      mockGetServerUser.mockResolvedValue({ uid: CREATE_UID })
 
       const res = await POST_CLIENTS_CREATE(
         makeReq('http://localhost/api/clients/create', 'POST', {
@@ -1012,7 +394,7 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
     })
 
     it('[IT-R8-05] 422 when an unknown ayanamsha is specified', async () => {
-      mockGetServerUser.mockResolvedValue({ uid: OWNER_UID })
+      mockGetServerUser.mockResolvedValue({ uid: CREATE_UID })
 
       const res = await POST_CLIENTS_CREATE(
         makeReq('http://localhost/api/clients/create', 'POST', {
@@ -1064,7 +446,7 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
       for (const cid of seededChartIds) {
         await cleanupChart(cid).catch(() => {})
       }
-      await query('DELETE FROM profiles WHERE uid = $1', [rlUid]).catch(() => {})
+      await query('DELETE FROM profiles WHERE id = $1', [rlUid]).catch(() => {})
     })
 
     it('[IT-R8-08] idempotency: repeated request with same X-Idempotency-Key returns same chart_id', async () => {
@@ -1083,12 +465,7 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
         ),
       )
 
-      if (first.status !== 200) {
-        // If idempotency column is absent, skip without failing.
-        await query('DELETE FROM profiles WHERE uid = $1', [idemUid]).catch(() => {})
-        return
-      }
-
+      expect(first.status).toBe(200)
       const firstBody = (await first.json()) as { chart_id: string }
       trackedCharts.push(firstBody.chart_id)
 
@@ -1109,7 +486,7 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
         expect(secondBody.idempotent).toBe(true)
       }
 
-      await query('DELETE FROM profiles WHERE uid = $1', [idemUid]).catch(() => {})
+      await query('DELETE FROM profiles WHERE id = $1', [idemUid]).catch(() => {})
     })
   })
 
@@ -1124,10 +501,6 @@ describe.skipIf(!DB_AVAILABLE)('Build API Routes — Integration (DB-backed)', (
       const chartId = randomUUID() // non-existent — doesn't matter for auth check
 
       const responses = await Promise.all([
-        POST_START(),
-        POST_CANCEL(),
-        GET_ACTIVE(),
-        GET_RECENT(),
         GET_ACTIVE_AYANAMSHAS(
           makeReq(`http://localhost/api/conversations/${chartId}/active-ayanamshas`, 'GET'),
           params({ id: chartId }),

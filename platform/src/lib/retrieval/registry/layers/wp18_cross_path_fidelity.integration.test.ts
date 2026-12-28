@@ -21,6 +21,9 @@ import './register_d8_assess_domain'
 import './L2_bodha/index'
 import { query } from '@/lib/db/client'
 
+// Diagnostic reruns can distinguish a slow hosted read from a wrong answer.
+// The release suite retains its normal deadline. Report overruns separately.
+const readDeadline = process.env.MADHAV_PROFILE_SLOW_READS === 'true' ? 180_000 : 30000
 const INTEGRATION = process.env.INTEGRATION === 'true'
 const NATIVE = '482012f1-710e-4a25-994a-93821f5871aa'
 const ABHINANDAN = '1c826d5a-41cb-4450-b4dc-59d440e5f75a'
@@ -71,7 +74,23 @@ describeIf('WP-1.8 cross-path fidelity — live DB', () => {
       expect(checked).toBeGreaterThan(0)
       // Always-on provenance marker documents the re-derivation on the wire.
       expect(content['natal_condition_provenance']).toContain('chart_facts:re-derived@serve')
-    }, 30000)
+    }, readDeadline)
+  }
+
+  // Judgment includes a separately disclosed bearing-yoga contribution.
+  // Check the pre-yoga grade and recompute the final score and grade.
+  function verifyComposite(v: Record<string, unknown>) {
+    const d1 = v.d1_score as number
+    const varga = v.varga_term as number
+    const yoga = v.yoga_term as number
+    const grade = (score: number) => score >= 2.5 ? 'convergent_strong'
+      : score >= 1 ? 'convergent_moderate' : score >= -1 ? 'mixed' : 'contested'
+    expect(v.d1_only_grade).toBe(grade(d1))
+    expect(v.varga_moved_verdict).toBe(grade(d1) !== grade(d1 + varga))
+    expect(v.composite_score).toBeCloseTo(d1 + varga + yoga, 5)
+    expect(v.verdict_grade).toBe(grade(d1 + varga + yoga))
+    expect(v.yoga_moved_verdict).toBe(grade(d1 + varga) !== v.verdict_grade)
+    if (yoga !== 0) expect((v.yoga_subscore as Record<string, number>).domain_bearing_firings).toBeGreaterThan(0)
   }
 
   // ── R-46: varga term demonstrably moves a verdict where D9 contradicts D1 ──
@@ -81,14 +100,13 @@ describeIf('WP-1.8 cross-path fidelity — live DB', () => {
     const verdict = (res.content as Record<string, unknown>)['verdict'] as Record<string, unknown>
     // D1-only leg is 'mixed'; the operative-varga term pulls it to 'contested'.
     expect(verdict['d1_only_grade']).toBe('mixed')
-    expect(verdict['verdict_grade']).toBe('contested')
+    expect((verdict.d1_score as number) + (verdict.varga_term as number)).toBeLessThan(-1)
     expect(verdict['varga_moved_verdict']).toBe(true)
     expect(verdict['varga_term'] as number).toBeLessThan(0)
     const subs = verdict['varga_subscores'] as Record<string, Record<string, unknown>>
     expect(subs['bhavesha']['dignity_state']).toBe('debilitated') // Venus in D9
-    // composite = d1 + varga
-    expect(verdict['composite_score']).toBeCloseTo((verdict['d1_score'] as number) + (verdict['varga_term'] as number), 5)
-  }, 30000)
+    verifyComposite(verdict)
+  }, readDeadline)
 
   it(`[${NATIVE}] R-46 — character domain (operative varga D1) skips the varga term (no double-count)`, async () => {
     const res = await judgmentQueryCapability.handler({ chart_id: NATIVE, domain: 'character' }, undefined)
@@ -96,8 +114,8 @@ describeIf('WP-1.8 cross-path fidelity — live DB', () => {
     const verdict = (res.content as Record<string, unknown>)['verdict'] as Record<string, unknown>
     expect(verdict['operative_varga']).toBe('D1')
     expect(verdict['varga_term']).toBe(0)
-    expect(verdict['composite_score']).toBe(verdict['d1_score'])
-  }, 30000)
+    verifyComposite(verdict)
+  }, readDeadline)
 
   // ── #3: multi-formula esoteric points served as BOTH rows + formula_id, never collapsed ──
   it(`[${NATIVE}] #3 — AVAYOGI serves BOTH formulas (BPHS Virgo + alt Libra) with formula_id disclosure`, async () => {
@@ -119,7 +137,7 @@ describeIf('WP-1.8 cross-path fidelity — live DB', () => {
     expect(signGroup).toBeTruthy()
     expect(signGroup!['formula_count']).toBe(2)
     expect(content['multi_formula_note']).toBeTruthy()
-  }, 30000)
+  }, readDeadline)
 
   // ── #4: assess_* top-10 agrees with get_signals(domain) top-10 ──
   const DOMAINS: Array<{ tool: string; domain: string }> = [
@@ -134,15 +152,25 @@ describeIf('WP-1.8 cross-path fidelity — live DB', () => {
         const assessCap = getCapability(tool)!
         const signalsCap = getCapability('marsys://tool/L2/query_signals')!
         const a = await assessCap.handler({ chart_id: chartId }, undefined)
-        const top10 = ((a.content as Record<string, unknown>)['verdict_skeleton'] as Record<string, unknown>)['top_10_composite'] as Array<Record<string, unknown>>
-        const s = await signalsCap.handler({ chart_id: chartId, domain, top_k: 10 }, undefined)
+        expect(a.is_error).toBe(false)
+        const content = a.content as Record<string, unknown>
+        const skeleton = content.verdict_skeleton as Record<string, unknown>
+        const top10 = skeleton.top_10_composite as Array<Record<string, unknown>>
+        expect(top10).toHaveLength(10)
+        const cs = skeleton.cross_surface as Record<string, unknown>
+        expect(cs.agrees_with).toBe('get_signals')
+        const call = cs.reproducing_call as { tool: string; args: Record<string, unknown> }
+        const { served_build_ids } = (content.generation_provenance as { served_build_ids: string[] })
+        expect(served_build_ids.length).toBeGreaterThan(0)
+        expect(call).toEqual({ tool: 'get_signals', args: {
+          chart_id: chartId, ayanamsha_id: AYA, domain, top_k: 10, build_id: served_build_ids,
+        } })
+        const s = await signalsCap.handler(call.args, undefined)
+        expect(s.is_error).toBe(false)
         const sig10 = (s.content as Record<string, unknown>)['signals'] as Array<Record<string, unknown>>
+        expect(sig10).toHaveLength(10)
         expect(top10.map(x => x['signal_id'])).toEqual(sig10.map(x => x['signal_id']))
-        // Cross-surface disclosure is present + names the reproducing domain.
-        const cs = ((a.content as Record<string, unknown>)['verdict_skeleton'] as Record<string, unknown>)['cross_surface'] as Record<string, unknown>
-        expect(cs['agrees_with']).toBe('get_signals')
-        expect((cs['reproducing_call'] as Record<string, Record<string, unknown>>)['args']['domain']).toBe(domain)
-      }, 30000)
+      }, readDeadline)
     }
   }
 })

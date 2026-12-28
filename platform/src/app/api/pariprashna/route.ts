@@ -264,7 +264,9 @@ async function executeMeteredRequest(request: Request) {
         if (beforePreparation?.preparationDataUnavailable) {
           em.error({
             code: 'CHART_PREPARATION_INCOMPLETE',
-            message: 'Chart preparation is in progress or needs a retry. Open Chart Preparation to check its status.',
+            message: authorized.value.chartPermission === 'all'
+              ? 'Chart preparation is in progress or needs a retry. Open Chart Preparation to check its status.'
+              : 'Chart preparation is incomplete. Try again later or ask the chart owner or an administrator for help.',
             retryable: true,
             phase: 'plan',
           })

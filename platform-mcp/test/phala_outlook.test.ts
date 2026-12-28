@@ -24,6 +24,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 
 // ── Mock fetch globally ────────────────────────────────────────────────────────
 
+vi.mock('../src/lib/authz.js', () => ({ remoteAuthorize: async () => true }))
 const mockFetch = vi.fn()
 vi.stubGlobal('fetch', mockFetch)
 
@@ -190,7 +191,7 @@ describe('registerPhalaOutlookTool', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     server = makeMockServer()
-    registerPhalaOutlookTool(server as unknown as McpServer)
+    registerPhalaOutlookTool(server as unknown as McpServer, { user_uid: 'test', audience_tier: 'super_admin', key_id: 'test' })
   })
 
   afterEach(() => {
@@ -240,7 +241,8 @@ describe('registerPhalaOutlookTool', () => {
         horizon_months: 12,
       })
       const parsed = JSON.parse(result.content[0].text)
-      expect(parsed).toHaveProperty('rectification')
+      expect(parsed.rectification).toEqual({ status: 'unavailable', load_bearing: false })
+      expect(JSON.stringify(parsed)).not.toContain('best_candidate_time')
     })
 
     it('response contains auspicious_windows key', async () => {
@@ -457,14 +459,15 @@ describe('registerPhalaOutlookTool', () => {
       expect(result.isError).toBe(true)
     })
 
-    it('error response contains error=true', async () => {
+    it('error response uses the F-028 error envelope', async () => {
       mockSidecarError(503, 'Service Unavailable')
       const result = await server.callTool({
         chart_id: NATIVE_CHART_ID,
         horizon_months: 12,
       })
       const parsed = JSON.parse(result.content[0].text)
-      expect(parsed.error).toBe(true)
+      expect(parsed.ok).toBe(false)
+      expect(parsed.error).toContain('HTTP 503')
     })
 
     it('error response contains chart_id', async () => {

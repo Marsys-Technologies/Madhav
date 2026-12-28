@@ -1,6 +1,18 @@
 import type { NirmanaElevationSnapshotV2 } from '@/lib/nirmana-elevation/types'
 import type { NirmanaStageId } from '@/lib/nirmana-elevation/projection'
 
+export function isUnverifiedSnapshot(snapshot: NirmanaElevationSnapshotV2): boolean {
+  return snapshot.program_sync.status !== 'in_sync'
+    || snapshot.sources.find((source) => source.source_id === 'program_monitor')?.state !== 'fresh'
+    || snapshot.data_quality.verdict !== 'reliable'
+    || snapshot.progress.denominator_status !== 'frozen'
+}
+
+export function affectedAssetCount(sync: NirmanaElevationSnapshotV2['program_sync']): number | null {
+  if (sync.status === 'unknown' || (sync.status === 'source_unavailable' && !sync.affected_asset_ids.length)) return null
+  return sync.affected_asset_ids.length
+}
+
 type Asset = NirmanaElevationSnapshotV2['assets'][number]
 
 const STAGE_DISPLAY_NAMES: Record<Exclude<NirmanaStageId, `L${number}`>, string> = {

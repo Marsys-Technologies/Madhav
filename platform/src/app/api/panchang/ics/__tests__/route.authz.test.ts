@@ -44,7 +44,10 @@ beforeEach(() => {
   mockFetch.mockResolvedValue({
     ok: true,
     status: 200,
-    json: async () => ({ ok: true, panchang: { tithi: 'Shukla Tritiya' } }),
+    json: async () => ({ ok: true, panchang: {
+      date: '2026-08-28', lat: 20.27, lon: 85.84, tithi: 'Shukla Tritiya',
+      inauspicious: [{ label: 'rahu_kalam', start_utc: '2026-08-28T04:30:00Z', end_utc: '2026-08-28T05:50:00Z' }],
+    } }),
   })
   vi.stubGlobal('fetch', mockFetch)
 })
@@ -78,6 +81,7 @@ describe('GET /api/panchang/ics — cross-tenant chart_id guard', () => {
     const res = await GET(req('d=2026-08-28'))
     expect(mockRequireChartPermission).not.toHaveBeenCalled()
     expect(res.status).toBe(200)
+    expect(await res.text()).toContain('DTSTART:20260828T043000Z')
   })
 
   it('DENIES an unauthenticated caller outright', async () => {

@@ -130,7 +130,7 @@ def test_bg_reference_reports_all_eleven_tables_present(monkeypatch):
     tables = ["reference_planets", "reference_signs", "reference_aspects", "reference_vargas",
               "reference_houses", "reference_strength_systems", "reference_karakas",
               "reference_upagrahas", "reference_constants", "reference_topic_tags", "reference_glossary"]
-    monkeypatch.setattr(bg_reference, "seed_reference", lambda *_a, **_k: {t: 0 for t in tables})
+    monkeypatch.setattr(bg_reference, "seed_reference_borrowed", lambda *_a, **_k: {t: 0 for t in tables})
     conn = CountingConn({"(SELECT count(*) FROM reference_planets)": 1_242})
     result = bg_reference.ReferenceWriter().run(_ctx("bg_reference", conn))
     assert result.rows_inserted == 1_242         # was 0 (nothing newly inserted)
@@ -190,15 +190,15 @@ def test_bg_vidhi_primitives_reports_rows_present_not_rows_changed():
 
 def test_bg_ephemeris_reports_the_table_not_the_last_batch_rowcount(monkeypatch):
     from brahmagyan import l0_ephemeris
-    from pipeline.orchestrator.writers import bg_sky_calendar
+    from brahmagyan import ephemeris_file_contract
     from pipeline.orchestrator.writers.bg_ephemeris import BgEphemerisWriter
 
     monkeypatch.setitem(sys.modules, "swisseph", SimpleNamespace())
     monkeypatch.setattr(l0_ephemeris, "BUILD_START", date(2026, 8, 26))
     monkeypatch.setattr(l0_ephemeris, "BUILD_END", date(2026, 8, 26))
     monkeypatch.setattr(l0_ephemeris, "_resolve_ephe_path", lambda: "/verified/se1")
-    monkeypatch.setattr(bg_sky_calendar, "_require_swiss_file_backend", lambda *_a: None)
-    monkeypatch.setattr(bg_sky_calendar, "_require_pinned_ephemeris_files", lambda *_a: None)
+    monkeypatch.setattr(ephemeris_file_contract, "require_swiss_file_backend", lambda *_a: None)
+    monkeypatch.setattr(ephemeris_file_contract, "require_pinned_ephemeris_files", lambda *_a: None)
     monkeypatch.setattr(l0_ephemeris, "_compute_positions_for_date", lambda *_a: [{"date": date(2026, 8, 26)}])
 
     conn = CountingConn({"FROM ephemeris_daily": 825_084})      # rowcount stays 0: a rerun changed nothing

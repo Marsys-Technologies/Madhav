@@ -5,6 +5,7 @@
  * bodha_* read must bind it at the placeholder it names; without one, the standalone tool keeps
  * its historical chart-scoped reads.
  */
+import { ASSESSMENT_PROJECTION } from '../assessment_projection'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { mockQuery } = vi.hoisted(() => ({ mockQuery: vi.fn() }))
@@ -80,4 +81,19 @@ describe('query_domain_reading build fence', () => {
     expect((result.content as Record<string, unknown>)['code']).toBe('explicit_empty_build_fence')
     expect(mockQuery).not.toHaveBeenCalled()
   })
+})
+
+it('projects exactly the same fenced assessment inputs without the unused chart census', async () => {
+  const args = { chart_id: CHART_ID, domain: 'wealth', build_id: [SERVED] }
+  const full = await queryDomainReadingCapability.handler(args, undefined)
+  expect(full.is_error).toBe(false)
+  expect(mockQuery.mock.calls.some(([sql]) => sql.includes('WITH refs AS'))).toBe(true)
+  mockQuery.mockClear()
+  const projected = await queryDomainReadingCapability.handler(args, ASSESSMENT_PROJECTION)
+  expect(projected.is_error).toBe(false)
+  const fields = ['question_lenses', 'lens_count', 'cdlm_cells', 'cdlm_cell_count', 'signal_id_refs']
+  const report = full.content as Record<string, unknown>
+  expect(projected.content).toEqual(Object.fromEntries(fields.map(key => [key, report[key]])))
+  expect(mockQuery.mock.calls.some(([sql]) => sql.includes('WITH refs AS'))).toBe(false)
+  for (const { sql } of bodhaCalls()) expect(sql).toContain('build_id = ANY')
 })

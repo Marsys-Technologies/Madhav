@@ -54,7 +54,7 @@ maybeDescribe('getOrRefreshProvenanceStamp — live DB, native chart (482012f1)'
     expect(drift).toBe(false) // first stamp of the session — nothing to drift from
     expect(judgment_flags).toEqual([])
     expect(pin.chart_id).toBe(NATIVE_CHART_ID)
-    expect(pin.priors_version).toBe('1.0') // ranking/priors_config.ts PRIORS_VERSION, frozen
+    expect(pin.priors_version).toBe('1.2') // EL-55 added the varga-weight citation.
     // The native chart has real completed build_runs rows (verified live during development) —
     // build_id must be a real UUID, never null/fabricated for a chart with build history.
     expect(pin.build_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)

@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import { useEntryMode } from "./useEntryMode";
 import {
   Dialog,
   DialogContent,
@@ -10,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 
 export function RequestAccessForm() {
+  const mode = useEntryMode();
   const [fullName, setFullName] = useState(""),
     [email, setEmail] = useState(""),
     [reason, setReason] = useState("");
@@ -55,7 +57,7 @@ export function RequestAccessForm() {
           Your request has been received. An administrator will review it and
           share account setup instructions after approval.
         </p>
-        <Link href="/login">← Back to sign in</Link>
+        <Link href={mode === "email" ? "/login?mode=email" : "/login"}>← Back to sign in</Link>
       </div>
     );
   return (
@@ -105,7 +107,7 @@ export function RequestAccessForm() {
       <button className="j1-btn" disabled={busy}>
         {busy ? "Submitting…" : "Submit request"}
       </button>
-      <Link href="/login">← Back to sign in</Link>
+      <Link href={mode === "email" ? "/login?mode=email" : "/login"}>← Back to sign in</Link>
     </form>
   );
 }

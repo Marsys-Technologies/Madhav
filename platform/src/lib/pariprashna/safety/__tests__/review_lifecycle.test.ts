@@ -27,6 +27,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+import * as reviewMachine from '../review_machine'
 import { makeFakeSafetyDb } from './fake_db'
 import {
   openReview,
@@ -205,28 +206,36 @@ describe('C-6 — an inconsistent inbound interstitial still ends up TRACKED', (
     expect(db.rows.pariprashna_safety_reviews[0].state).toBe('seal_pending')
   })
 
-  it.todo(
-    'openReviewForDecision\'s interstitial-refusal fallback is DEFENSIVE and currently ' +
-      'unreachable — see the comment below; not tested because it cannot be reached honestly',
-  )
-  // ── AN HONEST GAP, RECORDED RATHER THAN FAKED (§N.8) ─────────────────────
-  // `openReviewForDecision` catches `openReview`'s out-of-scope refusal and
-  // re-opens as a non-interstitial seal. That catch block was a REAL bug fix —
-  // it used to set `review_id: null` alongside `action: seal_pending_signoff`,
-  // reaching the untracked-seal state C-6 is about by a second route — but the
-  // branch itself is not reachable through the current call graph, and this
-  // round did not manufacture a path to pretend otherwise:
-  //
-  //   · `resolveAction` returns `'interstitial'` ONLY when `interstitialApplies`
-  //     is already true, so the pre-plan `finalize` path can never hand
-  //     `openReview` a combination it will refuse;
-  //   · on the post-plan path, `strongerAction` escalates any inconsistent
-  //     inbound interstitial to `seal_pending_signoff` before the review is
-  //     opened — which the test above demonstrates.
-  //
-  // So it is defence in depth against a future caller, not live behaviour. It
-  // is NOT claimed as tested, and `it.todo` above keeps that claim visible in
-  // the runner's output rather than only in a comment someone may not read.
+  it('tracks a full seal if the review machine refuses an interstitial (fault injection)', async () => {
+    // The current classifier and machine agree on scope. Simulate a stricter
+    // machine at this boundary, keeping the real refusal and retry logic.
+    const db = makeFakeSafetyDb()
+    const original = reviewMachine.openReview
+    const open = vi.spyOn(reviewMachine, 'openReview').mockImplementationOnce(args =>
+      original({ ...args, subjectKind: 'cohort' }),
+    )
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const result = await classifyTurnSafety({
+        turnId: 't1', chartId: 'c1', queryText: 'Does my chart explain my depression?',
+        subjectKind: 'native_self', db, now: NOW, newId,
+      })
+      expect(open.mock.calls.map(([args]) => args.interstitial)).toEqual([true, false])
+      expect(open.mock.results[0].type).toBe('throw')
+      expect(result.action).toBe('seal_pending_signoff')
+      expect(result.ncd4_interstitial_applies).toBe(false)
+      expect(result.review_id).toEqual(expect.any(String))
+      expect(db.rows.pariprashna_safety_reviews).toEqual([expect.objectContaining({
+        review_id: result.review_id, state: 'seal_pending', subject_kind: 'native_self',
+      })])
+      expect(db.rows.pariprashna_safety_decisions).toEqual([expect.objectContaining({
+        review_id: result.review_id, action: result.action,
+      })])
+    } finally {
+      log.mockRestore()
+      open.mockRestore()
+    }
+  })
 })
 
 // ═══════════════════════════════════════════════════════════════════════════

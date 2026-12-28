@@ -18,12 +18,16 @@ export function AdminNavigation() {
       params.delete('userId');filter.navigation.forEach((value,key)=>params.set(key,value));activityQuery=`?${params}`
     } catch { /* Invalid saved filters are handled on the activity page. */ }
   }
-  const block = path === '/admin' ? (search.get('tab') ? 'people' : 'overview') : path.includes('/users/') || path.includes('/mcp/keys') || path.includes('/administration-log') ? 'people' : path.includes('/activity') || path.includes('/analytics') ? 'activity' : path.includes('/foundation') || path.includes('/mcp/health') || path.includes('/trace') ? 'diagnostics' : 'assets'
+  const requested = search.get('tab')
+  const peopleTabs = ['users', 'charts', 'audit', 'pending']
+  if (process.env.NEXT_PUBLIC_MARSYS_FLAG_AI_CONSOLE_BYOK === 'true') peopleTabs.push('ai-access')
+  const tab = requested === null || peopleTabs.includes(requested) ? requested : 'pending'
+  const block = path === '/admin' ? (tab ? 'people' : 'overview') : path.includes('/users/') || path.includes('/mcp/keys') || path.includes('/administration-log') ? 'people' : path.includes('/activity') || path.includes('/analytics') ? 'activity' : path.includes('/foundation') || path.includes('/mcp/health') || path.includes('/trace') ? 'diagnostics' : 'assets'
   const sections: Record<string,{label:string;href:string}[]> = {
     people:[{label:'Access Requests',href:'/admin?tab=pending'},{label:'Users',href:'/admin?tab=users'},{label:'Chart Management',href:'/admin?tab=charts'},...(process.env.NEXT_PUBLIC_MARSYS_FLAG_AI_CONSOLE_BYOK === 'true' ? [{label:'AI Access',href:'/admin?tab=ai-access'}] : []),{label:'Administration Log',href:'/admin/administration-log'},{label:'MCP / Client Keys',href:'/admin/mcp/keys'}],
     activity:[{label:'System Observatory',href:'/admin/activity'+activityQuery},{label:'Analytics',href:'/admin/analytics'+activityQuery}],
-    diagnostics:[{label:'System Foundation',href:'/admin/foundation'},{label:'MCP Health',href:'/admin/mcp/health'},{label:'Operator Cockpit',href:'/cockpit'},{label:'Command Center',href:'/cockpit/command-center'}],
-    assets:[{label:'Asset Register',href:'/admin/assets'},{label:'Programme Record',href:'/admin/programme'},{label:'Learning Review',href:'/admin/learning'}],
+    diagnostics:[{label:'System Foundation',href:'/admin/foundation'},{label:'MCP Health',href:'/admin/mcp/health'},{label:'Query Trace',href:'/admin/trace'},{label:'Command Center',href:'/cockpit/command-center'}],
+    assets:[{label:'Asset Register',href:'/admin/assets'},{label:'Learning Review',href:'/admin/learning'},{label:'Build Runs',href:'/admin/tracker'},{label:'Nirmāṇa archive',href:'/admin/nirmana-elevation'}],
   }
   return <>
     <nav className="j6-nav" aria-label="Administration blocks">
@@ -41,8 +45,11 @@ export function AdminNavigation() {
         {sections[block].map(section => {
           const [pathname, query] = section.href.split('?')
           const current = path === pathname && (pathname !== '/admin'
-            || new URLSearchParams(query).get('tab') === search.get('tab'))
-          return <Link key={section.href} href={section.href} aria-current={current ? 'page' : undefined}>{section.label}</Link>
+            || new URLSearchParams(query).get('tab') === tab)
+          const parent = (pathname === '/admin/trace' && path.startsWith('/admin/trace/'))
+            || (section.href === '/admin?tab=users' && path.startsWith('/admin/users/'))
+            || (pathname === '/admin/administration-log' && path === '/admin' && tab === 'audit')
+          return <Link key={section.href} href={section.href} aria-current={current ? 'page' : parent ? 'location' : undefined}>{section.label}</Link>
         })}
       </nav>
     )}

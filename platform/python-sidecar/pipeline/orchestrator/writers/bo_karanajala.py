@@ -1,5 +1,4 @@
-"""
-bo_karanajala — CGM Edges + Contradictions (L2 Bodha)
+"""bo_karanajala — CGM Edges + Contradictions (L2 Bodha)
 ======================================================
 Reads bodha_msr_signals + bodha_cgm_nodes → writes:
   - bodha_cgm_edges  (directed edges between graph nodes)
@@ -44,7 +43,8 @@ from bodha_writers.cgm_identity import (
     yoga_node_subject as _yoga_node_subject,
     YOGA_NODE_CLASSES as _YOGA_NODE_CLASSES,
 )
-from brahmagyan.verification_tiers import DOCUMENTED_APPROXIMATION, SINGLE_PASS as LEGACY_SINGLE_PASS
+from brahmagyan.verification_tiers import DOCUMENTED_APPROXIMATION, SINGLE
+from brahmagyan.verification_vocab import canonical
 # DP-SD-015: L2 may reference exact L1 clock identities but must not invoke a
 # later-layer resolver or persist resolved activation windows. Legacy schema
 # columns remain readable and are written as NULL for new L2 generations.
@@ -795,11 +795,11 @@ def _build_dispositor_edges(
             **_typed_edge_fields("dispositor", graha_a=graha, graha_b=lord),
             # M-22 fix: a single deterministic construction pass (sign-lord
             # table lookup) over already-computed upstream data — real, but
-            # not independently cross-checked by a second pass. Demoted to
-            # "single_pass" -- verification_vocab.py's declared alias of
-            # "single", both resolving to formulas.py VERIFICATION_RESCALE
-            # 0.85 vs 1.00 for two_pass_verified (#1729/D-CND-05).
-            "verification_pass_status":        LEGACY_SINGLE_PASS,
+            # not independently cross-checked by a second pass. This edge
+            # earns only the single tier, even for verified inputs. It
+            # retains the historical VERIFICATION_RESCALE of 0.85 without
+            # writing a deprecated alias into the graph (#1729/D-CND-05).
+            "verification_pass_status":        SINGLE,
             "citation_ref":                    f"parashari/sign_lordship/{graha}",
             "citation_human":                  f"Dispositor: {graha} (sign {sign_num}) → lord {lord}",
             "computed_at":                     now,
@@ -876,7 +876,7 @@ def _graha_bhava_edge(
         "subsystem_from":                  "parashari",
         "subsystem_to":                    "parashari",
         **_typed_edge_fields(edge_type),
-        "verification_pass_status":        LEGACY_SINGLE_PASS,
+        "verification_pass_status":        SINGLE,
         "citation_ref":                    f"{cite_root}/{graha}/H{house}",
         "citation_human":                  f"{graha} {verb} house {house}",
         "computed_at":                     now,
@@ -1115,7 +1115,7 @@ def _membership_edge(
         "subsystem_from":                  "parashari",
         "subsystem_to":                    "parashari",
         **_typed_edge_fields("yoga_member"),
-        "verification_pass_status":        LEGACY_SINGLE_PASS,
+        "verification_pass_status":        SINGLE,
         "citation_ref":                    f"bo_karanajala/yoga_member/{yoga_subject}",
         "citation_human":                  f"{yoga_subject} ↔ {member_kind} {member_subject}",
         "computed_at":                     now,
@@ -1193,7 +1193,7 @@ def _build_edges_and_contradictions(
         type_id    = _present_text(sig.get("signal_type_id"))
         if type_id is None:
             continue    # every edge below cites the signal by its type id; a signal without one cannot be cited honestly
-        ver_pass   = str(sig.get("verification_pass_status") or "documented_approximation")
+        ver_pass   = canonical(str(sig.get("verification_pass_status") or DOCUMENTED_APPROXIMATION))
         cfg        = _parse_cfg(sig)
         graha      = _graha_from_cfg(cfg)
 
@@ -1770,7 +1770,7 @@ def _build_arudha_special_lagna_nodes_and_edges(
                 "present_in_traditions_array": ["jaimini" if node_type == "arudha" else "parashari"],
                 "graph_compute_library": GRAPH_LIB,
                 "graph_compute_library_version": GRAPH_LIB_VER,
-                "verification_pass_status": LEGACY_SINGLE_PASS,
+                "verification_pass_status": SINGLE,
                 "citation_ref": f"chart_facts/{'arudha_pada' if node_type == 'arudha' else 'special_lagna'}/{_arudha_fact_subject(node_type, node_subject)}",
                 "citation_human": f"{node_type} node: {node_subject}" + (f" (house {house})" if house else ""),
                 "computed_at": now,
@@ -1830,7 +1830,7 @@ def _build_arudha_special_lagna_nodes_and_edges(
             "subsystem_from": "jaimini" if node_type == "arudha" else "parashari",
             "subsystem_to": "parashari",
             **_typed_edge_fields(edge_type, relationship_class=edge_type),
-            "verification_pass_status": LEGACY_SINGLE_PASS,
+            "verification_pass_status": SINGLE,
             "citation_ref": f"bo_karanajala/{edge_type}/{node_subject}",
             "citation_human": f"{node_subject} falls in house {house}",
             "computed_at": now,

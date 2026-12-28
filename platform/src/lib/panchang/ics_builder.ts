@@ -20,9 +20,6 @@ const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? 'https://amjis-web.run.app'
 // Default event duration for auspicious yogas (90 minutes if no end time)
 const DEFAULT_AUSPICIOUS_DURATION_MS = 90 * 60 * 1000
 
-// Default event duration for inauspicious windows (90 minutes)
-const DEFAULT_INAUSPICIOUS_DURATION_MS = 90 * 60 * 1000
-
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 /** Parse a UTC ISO string or null to a Date or null */
@@ -67,97 +64,50 @@ export function buildDayIcs(panchang: PanchangDay, location: string): string {
     description: `MARSYS-JIS Panchang for ${location} on ${panchang.date}`,
   })
 
-  const dateLabel = panchang.date
-  const deepLink = `${APP_URL}/panchang?d=${dateLabel}`
-
-  // ── 1. Inauspicious windows ────────────────────────────────────────────────
-
-  const inauspiciousKeys = ['rahu_kalam', 'yamagandam', 'gulika_kalam', 'bhadra'] as const
-
-  if (panchang.timings.inauspicious) {
-    const inaus = panchang.timings.inauspicious as Record<string, { start: string | null; end: string | null } | null>
-    for (const key of inauspiciousKeys) {
-      const window = inaus[key]
-      if (!window) continue
-      const start = parseUtc(window.start)
-      if (!start) continue
-      const end = parseUtc(window.end) ?? new Date(start.getTime() + DEFAULT_INAUSPICIOUS_DURATION_MS)
-
-      const labels: Record<string, string> = {
-        rahu_kalam: 'Rahu Kalam',
-        yamagandam: 'Yamagandam',
-        gulika_kalam: 'Gulika Kalam',
-        bhadra: 'Bhadra',
-      }
-      const label = labels[key] ?? key
-
-      cal.createEvent({
-        start,
-        end,
-        summary: `⚠️ ${label} — Avoid`,
-        description: `${label} is an inauspicious period. Avoid starting new ventures or important activities during this window.\n\nFull Panchang: ${deepLink}`,
-        location,
-        categories: [{ name: 'MARSYS-Panchang/avoid' }],
-        url: deepLink,
-        transparency: 'TRANSPARENT' as never,
-      })
-    }
-  }
-
-  // ── 2. Auspicious yogas ────────────────────────────────────────────────────
-
-  if (panchang.timings.auspicious) {
-    const aus = panchang.timings.auspicious as Record<string, { name?: string; start?: string | null; end?: string | null; score?: number } | null>
-
-    for (const [key, yoga] of Object.entries(aus)) {
-      if (!yoga) continue
-      const yogaName = yoga.name ?? key
-      const start = parseUtc(yoga.start)
-      if (!start) continue
-      const end = parseUtc(yoga.end) ?? new Date(start.getTime() + DEFAULT_AUSPICIOUS_DURATION_MS)
-      const score = yoga.score ?? 3
-      const stars = starsFor(score)
-
-      cal.createEvent({
-        start,
-        end,
-        summary: `✨ ${yogaName} ${stars}`,
-        description: `${yogaName} is an auspicious yoga active on ${dateLabel}.\n\nRating: ${stars} (${score.toFixed ? score.toFixed(1) : score})\n\nFull Panchang: ${deepLink}`,
-        location,
-        categories: [{ name: 'MARSYS-Panchang/auspicious' }],
-        url: deepLink,
-      })
-    }
-  }
-
-  // ── 3. Special yogas (special_yogas array) ─────────────────────────────────
-
-  if (Array.isArray(panchang.special_yogas) && panchang.special_yogas.length > 0) {
-    const sunrise = parseUtc(panchang.timings.sunrise_utc)
-    const sunset = parseUtc(panchang.timings.sunset_utc)
-
-    for (const yoga of panchang.special_yogas) {
-      const y = yoga as { name?: string; score?: number; start?: string | null; end?: string | null }
-      const yogaName = y.name ?? 'Special Yoga'
-      const start = parseUtc(y.start) ?? sunrise
-      if (!start) continue
-      const end = parseUtc(y.end) ?? sunset ?? new Date(start.getTime() + DEFAULT_AUSPICIOUS_DURATION_MS)
-      const score = y.score ?? 3
-      const stars = starsFor(score)
-
-      cal.createEvent({
-        start,
-        end,
-        summary: `✨ ${yogaName} ${stars}`,
-        description: `${yogaName} — auspicious yoga for ${dateLabel}.\n\nRating: ${stars}\n\nFull Panchang: ${deepLink}`,
-        location,
-        categories: [{ name: 'MARSYS-Panchang/auspicious' }],
-        url: deepLink,
-      })
-    }
-  }
-
+  appendPanchangDay(cal, panchang, location)
   return cal.toString()
+}
+
+/** Current sidecar lists and the older keyed fixtures share one export path. */
+export function appendPanchangDay(cal: ReturnType<typeof ical>, day: PanchangDay, location: string) {
+  const link = new URL('/panchang', APP_URL)
+  link.searchParams.set('d', day.date)
+  link.searchParams.set('loc', 'custom')
+  link.searchParams.set('lat', String(day.lat))
+  link.searchParams.set('lon', String(day.lon))
+  const seen = new Set<string>()
+  for (const [group, rows] of [
+    ['avoid', day.timings.inauspicious],
+    ['auspicious', day.timings.auspicious],
+    ['auspicious', day.special_yogas],
+  ] as const) {
+    for (const [key, row] of Object.entries(rows ?? {})) {
+      if (!row || typeof row !== 'object') continue
+      const timing = row as Record<string, unknown>
+      const label = timing.label ?? timing.yoga ?? timing.name ?? (Array.isArray(rows) ? null : key)
+      const from = timing.start_utc ?? timing.start
+      const to = timing.end_utc ?? timing.end
+      if (typeof label !== 'string' || !label || typeof from !== 'string' || typeof to !== 'string') continue
+      const start = parseUtc(from)
+      const end = parseUtc(to)
+      if (!start || !end || end <= start) continue
+      const name = label.replaceAll('_', ' ').replace(/\b[a-z]/g, c => c.toUpperCase())
+      const score = timing.stars ?? timing.score
+      const stars = typeof score === 'number' && Number.isFinite(score) ? ' ' + starsFor(score) : ''
+      const id = [day.lat, day.lon, group, label, start.toISOString()].map(encodeURIComponent).join('-')
+      if (seen.has(id)) continue
+      seen.add(id)
+      cal.createEvent({
+        id: id + '@panchang.madhav',
+        start, end, location,
+        summary: group === 'avoid' ? `⚠️ ${name} — Avoid` : `✨ ${name}${stars}`,
+        description: `${name} — ${day.date}\n\nFull Panchang: ${link.href}`,
+        categories: [{ name: 'MARSYS-Panchang/' + group }],
+        url: link.href,
+      })
+    }
+  }
+  return seen.size
 }
 
 // ── buildMuhuratIcs ───────────────────────────────────────────────────────────

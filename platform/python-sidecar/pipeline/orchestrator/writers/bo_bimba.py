@@ -1,5 +1,4 @@
-"""
-bo_bimba — Cosmic Geometry Map: Nodes (L2 Bodha)
+"""bo_bimba — Cosmic Geometry Map: Nodes (L2 Bodha)
 =================================================
 Creates one bodha_cgm_nodes row per unique entity active in the chart.
 
@@ -29,7 +28,8 @@ from bodha_writers.cgm_identity import (
 )
 from bodha_writers.data_plane_contracts import l2_producer
 from brahmagyan.domain_vocabulary import CANONICAL_DOMAINS, CANONICAL_DOMAINS_SORTED
-from brahmagyan.verification_tiers import SINGLE_PASS as LEGACY_SINGLE_PASS
+from brahmagyan.verification_tiers import SINGLE
+from brahmagyan.verification_vocab import canonical
 
 logger = logging.getLogger(__name__)
 
@@ -305,10 +305,10 @@ def _build_nodes_for_aya(
             # M-22 fix: these graph nodes are a single deterministic
             # construction pass over already-computed upstream L1/L2 data
             # (bodha_msr_signals) — real, but not independently cross-checked
-            # by a second pass. Demoted to "single_pass" -- verification_vocab.py's
-            # declared alias of "single", both resolving to formulas.py
-            # VERIFICATION_RESCALE 0.85 vs 1.00 for two_pass_verified (#1729/D-CND-05).
-            "verification_pass_status": LEGACY_SINGLE_PASS,
+            # by a second pass. The canonical tier preserves the historical
+            # VERIFICATION_RESCALE of 0.85 without writing a deprecated
+            # alias into the graph (#1729/D-CND-05).
+            "verification_pass_status": SINGLE,
             "citation_ref": f"bo_bimba/graha/{graha}",
             "citation_human": f"Graha node: {graha}",
             "computed_at": now,
@@ -360,10 +360,10 @@ def _build_nodes_for_aya(
             # M-22 fix: these graph nodes are a single deterministic
             # construction pass over already-computed upstream L1/L2 data
             # (bodha_msr_signals) — real, but not independently cross-checked
-            # by a second pass. Demoted to "single_pass" -- verification_vocab.py's
-            # declared alias of "single", both resolving to formulas.py
-            # VERIFICATION_RESCALE 0.85 vs 1.00 for two_pass_verified (#1729/D-CND-05).
-            "verification_pass_status": LEGACY_SINGLE_PASS,
+            # by a second pass. The canonical tier preserves the historical
+            # VERIFICATION_RESCALE of 0.85 without writing a deprecated
+            # alias into the graph (#1729/D-CND-05).
+            "verification_pass_status": SINGLE,
             "citation_ref": f"bo_bimba/bhava/{h}",
             "citation_human": f"Bhava node: house {h}",
             "computed_at": now,
@@ -410,10 +410,10 @@ def _build_nodes_for_aya(
             # M-22 fix: these graph nodes are a single deterministic
             # construction pass over already-computed upstream L1/L2 data
             # (bodha_msr_signals) — real, but not independently cross-checked
-            # by a second pass. Demoted to "single_pass" -- verification_vocab.py's
-            # declared alias of "single", both resolving to formulas.py
-            # VERIFICATION_RESCALE 0.85 vs 1.00 for two_pass_verified (#1729/D-CND-05).
-            "verification_pass_status": LEGACY_SINGLE_PASS,
+            # by a second pass. The canonical tier preserves the historical
+            # VERIFICATION_RESCALE of 0.85 without writing a deprecated
+            # alias into the graph (#1729/D-CND-05).
+            "verification_pass_status": SINGLE,
             "citation_ref": f"bo_bimba/domain/{domain}",
             "citation_human": f"Domain node: {domain}",
             "computed_at": now,
@@ -456,7 +456,7 @@ def _build_nodes_for_aya(
         name     = _yoga_config_name(cfg, type_id)
         domains  = list(sig.get("domains_affected_array") or [])
         tradition = str(sig.get("signal_tradition") or "parashari")
-        ver_pass = str(sig.get("verification_pass_status") or "single_pass")
+        ver_pass = canonical(str(sig.get("verification_pass_status") or SINGLE))
         nodes.append({
             # Placeholder only. Overwritten by assign_deterministic_node_ids()
             # before any write; see #1888. Never reaches the database.

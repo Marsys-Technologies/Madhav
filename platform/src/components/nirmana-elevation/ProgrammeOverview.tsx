@@ -1,6 +1,7 @@
 import { CheckCircle2, CircleDashed, CircleDot } from 'lucide-react'
 import { PROGRAMME_ARC_PHASES } from '@/lib/nirmana-elevation/programme'
 import type { NirmanaElevationSnapshotV2 } from '@/lib/nirmana-elevation/types'
+import { isUnverifiedSnapshot } from './vocab'
 import { ProvenanceChip } from './ProvenanceChip'
 
 type ArcPhase = NirmanaElevationSnapshotV2['programme']['arc'][number]
@@ -55,7 +56,9 @@ function ArcChip({ phase }: { phase: ArcPhase }) {
 
 export function ProgrammeOverview({ snapshot }: { snapshot: NirmanaElevationSnapshotV2 }) {
   const { overall, excluded_assets: excludedAssets, arc, o_wave } = snapshot.programme
-  const percent = overall.percent
+  const unverified = isUnverifiedSnapshot(snapshot)
+  const hasDenominator = snapshot.progress.denominator_status === 'frozen' && snapshot.progress.assets_total !== null
+  const percent = hasDenominator ? overall.percent : null
   const { assets_frozen: frozenTotal, assets_total: assetsTotal } = snapshot.progress
 
   return <section aria-labelledby="programme-overview-heading" className="rounded-xl border border-brand-border bg-brand-surface p-4">
@@ -66,11 +69,12 @@ export function ProgrammeOverview({ snapshot }: { snapshot: NirmanaElevationSnap
 
     <div className="flex flex-wrap items-baseline gap-3">
       <span className="font-serif text-3xl font-medium text-brand-gold-cream">{percent === null ? '—' : `${percent}%`}</span>
-      <span className="text-sm text-brand-text-2">asset elevation</span>
+      <span className="text-sm text-brand-text-2">{!hasDenominator ? 'Awaiting a verified denominator' : unverified ? 'Unverified snapshot' : 'asset elevation'}</span>
     </div>
     <div
       role="progressbar"
       aria-label="Overall asset elevation completion"
+      aria-valuetext={unverified && percent !== null ? `${percent}% in an unverified snapshot` : undefined}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={percent ?? undefined}
@@ -82,7 +86,7 @@ export function ProgrammeOverview({ snapshot }: { snapshot: NirmanaElevationSnap
     {/* Distinctly worded from CampaignSnapshotStrip's "Current position" metric (which renders
         `programme.position_label` verbatim) even though both draw on the same underlying
         counts — the two surfaces intentionally never repeat identical text on the page. */}
-    <p className="mt-1 text-xs text-brand-text-3">{overall.earned} of {overall.required} required milestones earned · {frozenTotal} of {assetsTotal ?? '—'} assets frozen. 100% is asset elevation complete, not campaign close — Phase Z close-out follows.</p>
+    {hasDenominator && <p className="mt-1 text-xs text-brand-text-3">{overall.earned} of {overall.required} required milestones earned · {frozenTotal} of {assetsTotal} assets frozen. Phase Z close-out follows full asset elevation.</p>}
     {/* Fix 5: without this, the bar can read 100% while the frozen count is (128-K)/128 for
         assets excluded from the denominator because their obligation never resolved a
         milestone count — the reader has no way to know K exists. */}

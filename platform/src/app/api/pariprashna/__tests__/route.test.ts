@@ -912,10 +912,33 @@ describe('Jātaka chart workspace — Paripraśna write gates', () => {
     },
   )
 
-  it('holds a chart reading while a preparation generation is incomplete', async () => {
+  it.each(['view', 'all'] as const)('holds an incomplete chart and gives %s access a permitted next step', async permission => {
+    const { authorizeChartAccess } = await import('@/lib/auth/authorizeChartAccess')
+    vi.mocked(authorizeChartAccess).mockResolvedValueOnce(permission)
     mockReadinessState.preparationUnavailable = true
     const { events } = await runRoute('What does my chart say about work?')
-    expect(events.some(e => e.code === 'CHART_PREPARATION_INCOMPLETE')).toBe(true)
+    const errors = events.filter(e => e.type === 'error')
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toMatchObject({
+      code: 'CHART_PREPARATION_INCOMPLETE', retryable: true, phase: 'plan',
+    })
+    if (permission === 'view') {
+      expect(errors[0].message).toMatch(/ask the chart owner or an administrator/i)
+      expect(errors[0].message).not.toMatch(/open chart preparation|nirmāṇa|nirmana/i)
+    } else {
+      expect(errors[0].message).toContain('Open Chart Preparation')
+    }
+    expect(events.at(-1)).toMatchObject({ type: 'turn.close', status: 'error' })
+    expect(mockCallPipelinePlanner).not.toHaveBeenCalled()
+  })
+
+  it('does not disclose preparation state after chart access is revoked', async () => {
+    const { authorizeChartAccess } = await import('@/lib/auth/authorizeChartAccess')
+    vi.mocked(authorizeChartAccess).mockResolvedValueOnce('deny')
+    mockReadinessState.preparationUnavailable = true
+    const { events, text } = await runRoute('What does my chart say about work?')
+    expect(events.find(e => e.type === 'error')).toMatchObject({ code: 'FORBIDDEN', retryable: false })
+    expect(text).not.toMatch(/CHART_PREPARATION_INCOMPLETE|chart preparation|chart owner/i)
     expect(mockCallPipelinePlanner).not.toHaveBeenCalled()
   })
 

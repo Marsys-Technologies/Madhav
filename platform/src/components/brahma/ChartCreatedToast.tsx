@@ -1,94 +1,72 @@
 'use client'
 
-/**
- * ChartCreatedToast — Dismissible banner shown after a new chart is created.
- *
- * Reads ?chart_created=[chartId] from the URL (set by the new-chart form on
- * successful submission). Renders a dismissible success banner with a link
- * to open the cockpit for the newly created chart.
- *
- * Automatically hides itself after 12 seconds or when dismissed by the user.
- * Uses useSearchParams so it works in the Next.js App Router without SSR.
- */
+import { useLayoutEffect, useState } from 'react'
+import type { Chart } from '@/lib/db/types'
+import { EXIT, HOME } from '@/lib/roster/return'
 
-import { useSearchParams, useRouter, usePathname } from 'next/navigation'
-import { useEffect, useState, useCallback } from 'react'
+/** Drop the entire handoff. Never copy filters, names, identifiers or hashes
+ * into the replacement entry. Native replaceState preserves the roster view. */
+function clearHandoff() {
+  const { pathname, search, hash } = window.location
+  if ((pathname === '/dashboard' || pathname === '/dashboard/') && (search || hash)) {
+    window.history.replaceState(null, '', '/dashboard')
+  }
+}
 
-export function ChartCreatedToast() {
-  const searchParams = useSearchParams()
-  const router = useRouter()
-  const pathname = usePathname()
+/** A saved chart can be an existing record. The server resolves the target
+ * from the operator's current roster, including when the link is bookmarked. */
+export function ChartCreatedToast({ chart }: { chart: Pick<Chart, 'id' | 'name'> | null }) {
+  const [dismissed, setDismissed] = useState(false)
 
-  const chartId = searchParams.get('chart_created')
-  const [dismissedChartId, setDismissedChartId] = useState<string | null>(null)
-  const visible = chartId !== null && chartId !== dismissedChartId
+  useLayoutEffect(() => {
+    clearHandoff()
+    if (!chart) return
+    const hide = () => setDismissed(true)
+    window.addEventListener(HOME, hide)
+    window.addEventListener(EXIT, hide)
+    window.addEventListener('pagehide', hide)
+    return () => {
+      window.removeEventListener(HOME, hide)
+      window.removeEventListener(EXIT, hide)
+      window.removeEventListener('pagehide', hide)
+    }
+  }, [chart])
 
-  // Auto-dismiss after 12 seconds
-  useEffect(() => {
-    if (!visible) return
-    const timer = setTimeout(() => setDismissedChartId(chartId), 12_000)
-    return () => clearTimeout(timer)
-  }, [chartId, visible])
+  if (!chart || dismissed) return null
 
-  const dismiss = useCallback(() => {
-    setDismissedChartId(chartId)
-    // Remove the ?chart_created param from the URL without a page reload
-    const params = new URLSearchParams(searchParams.toString())
-    params.delete('chart_created')
-    const newUrl = params.size > 0 ? `${pathname}?${params.toString()}` : pathname
-    router.replace(newUrl, { scroll: false })
-  }, [chartId, pathname, router, searchParams])
-
-  if (!visible || !chartId) return null
+  function dismiss() {
+    clearHandoff()
+    setDismissed(true)
+    document.getElementById('dashboard-new-chart')?.focus()
+  }
 
   return (
     <div
-      role="status"
-      aria-live="polite"
-      aria-atomic="true"
       data-testid="chart-created-toast"
-      className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 w-full max-w-md"
+      className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 rounded-xl border border-[var(--folio-divider)] bg-[var(--folio-panel)] px-3 py-2 text-[var(--folio-ink)]"
     >
-      <div className="flex items-center gap-3 rounded-xl bg-emerald-950 border border-emerald-700 px-4 py-3 shadow-2xl text-emerald-100">
-        {/* Icon */}
-        <span
-          className="flex-shrink-0 h-8 w-8 rounded-full bg-emerald-700 flex items-center justify-center text-emerald-100 text-base"
-          aria-hidden="true"
-        >
-          ✓
-        </span>
-
-        {/* Message */}
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium">
-            Chart created — ready to build.
-          </p>
-          <p className="text-xs text-emerald-400 mt-0.5 truncate">
-            Chart ID: {chartId}
-          </p>
-        </div>
-
-        {/* Open cockpit link */}
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4">
+        <p role="status" aria-atomic="true" className="min-w-0 [overflow-wrap:anywhere]">
+          <span className="text-sm text-[var(--folio-muted)]">Saved chart</span>{' '}
+          <strong>{chart.name}</strong>
+        </p>
         <a
-          href={`/clients/${chartId}/nirmana`}
-          className="flex-shrink-0 rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors"
-          onClick={dismiss}
-          aria-label="Open cockpit for new chart"
+          href={`/clients/${chart.id}/nirmana`}
+          className="inline-flex min-h-11 min-w-0 items-center text-[var(--folio-action)] underline underline-offset-4 [overflow-wrap:anywhere]"
         >
-          Open cockpit →
+          Open chart preparation
         </a>
-
-        {/* Dismiss button */}
-        <button
-          onClick={dismiss}
-          className="flex-shrink-0 rounded p-1 text-emerald-400 hover:text-emerald-100 hover:bg-emerald-800 transition-colors"
-          aria-label="Dismiss notification"
-        >
-          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
       </div>
+      <button
+        type="button"
+        onClick={dismiss}
+        aria-label="Dismiss saved chart notice"
+        className="inline-flex size-11 items-center justify-center rounded-md text-[var(--folio-action)] hover:bg-[var(--folio-selected)]"
+      >
+        <svg className="size-5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
     </div>
   )
 }

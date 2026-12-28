@@ -4,7 +4,7 @@
  *
  * Assertions:
  * 1. classical_texts table has >= 4 rows
- * 2. classical_chunks table has >= 4000 rows
+ * 2. classical_text_chunks table has >= 4000 rows
  * 3. BPHS text present (native birthdate 1984-02-05 ground-truth: BPHS is the
  *    primary Parashara source used for L1 chart analysis of this chart)
  * 4. At least one chunk has a non-null embedding vector
@@ -34,15 +34,17 @@ describe('brahmagyan.texts smoke — classical corpus', () => {
     expect(count).toBeGreaterThanOrEqual(4)
   })
 
-  itDb('classical_chunks: >= 4000 rows present', async () => {
-    const res = await query<{ count: string }>('SELECT count(*)::text AS count FROM classical_chunks')
+  itDb('classical_text_chunks: >= 4000 rows present', async () => {
+    const res = await query<{ count: string }>('SELECT count(*)::text AS count FROM classical_text_chunks')
     const count = parseInt(res.rows[0]?.count ?? '0', 10)
     expect(count).toBeGreaterThanOrEqual(4000)
   })
 
   itDb('BPHS present (FORENSIC ground-truth: primary Parashara source)', async () => {
-    const res = await query<{ text_key: string; chunk_count: number }>(
-      `SELECT text_key, chunk_count FROM classical_texts WHERE text_key = 'bphs'`
+    const res = await query<{ text_id: string; chunk_count: number }>(
+      `SELECT t.text_id, COUNT(c.chunk_id)::int AS chunk_count
+       FROM classical_texts t LEFT JOIN classical_text_chunks c ON c.text_id = t.text_id
+       WHERE t.text_id = 'bphs' GROUP BY t.text_id`
     )
     expect(res.rows.length).toBe(1)
     expect(res.rows[0]?.chunk_count).toBeGreaterThan(0)
@@ -51,7 +53,7 @@ describe('brahmagyan.texts smoke — classical corpus', () => {
   itDb('at least one chunk has a non-null embedding', async () => {
     const res = await query<{ has_embedding: boolean }>(
       `SELECT (embedding IS NOT NULL) AS has_embedding
-       FROM classical_chunks WHERE embedding IS NOT NULL LIMIT 1`
+       FROM classical_text_chunks WHERE embedding IS NOT NULL LIMIT 1`
     )
     expect(res.rows.length).toBeGreaterThan(0)
     expect(res.rows[0]?.has_embedding).toBe(true)
@@ -67,8 +69,8 @@ describe('brahmagyan.texts smoke — classical corpus', () => {
     expect(result.results[0]).toMatchObject({
       chunk_id: expect.any(String),
       text_key: expect.any(String),
-      content: expect.any(String),
-      similarity: expect.any(Number),
+      text: expect.stringMatching(/\S/),
+      confidence_baseline: expect.any(Number),
     })
   })
 
@@ -78,8 +80,9 @@ describe('brahmagyan.texts smoke — classical corpus', () => {
       schools: ['parashari'],
       limit: 5,
     })
+    expect(result.total).toBeGreaterThan(0)
     for (const r of result.results) {
-      expect(r.school).toBe('parashari')
+      expect(r.school).toBe('vedic:parashari')
     }
   })
 

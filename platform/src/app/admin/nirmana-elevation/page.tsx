@@ -1,17 +1,20 @@
 import type { Metadata } from 'next'
-import { NirmanaElevationTracker } from '@/components/nirmana-elevation/NirmanaElevationTracker'
+import { redirect } from 'next/navigation'
+import { getServerUserWithProfile } from '@/lib/auth/access-control'
+import { loadProgrammeArchive } from '@/lib/nirmana-elevation/archive'
+import { ProgrammeArchive } from '@/components/nirmana-elevation/ProgrammeArchive'
 
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Nirmāṇa Elevation Tracker — MARSYS-JIS Admin',
+  title: 'Nirmāṇa archive — MARSYS-JIS Admin',
 }
 
-/** The admin layout applies the authenticated super_admin gate. */
-export default function NirmanaElevationPage() {
-  return (
-    <div className="min-w-0 rounded-xl border border-brand-border bg-brand-bg px-4 text-brand-text-1">
-      <NirmanaElevationTracker />
-    </div>
-  )
+export default async function NirmanaElevationPage() {
+  // A server component may execute concurrently with its parent layout.
+  const ctx = await getServerUserWithProfile()
+  if (!ctx || ctx.profile.status !== 'active') redirect('/login')
+  if (ctx.profile.role !== 'super_admin') redirect('/dashboard')
+  const report = await loadProgrammeArchive().catch(() => null)
+  return <ProgrammeArchive report={report} />
 }

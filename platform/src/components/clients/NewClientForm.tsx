@@ -708,7 +708,7 @@ export function NewClientForm() {
           <Input
             id="full_name"
             type="text"
-            placeholder="e.g. Abhisek Mohanty"
+            placeholder="Full name as recorded"
             value={form.full_name}
             maxLength={200}
             aria-required="true"
@@ -724,7 +724,7 @@ export function NewClientForm() {
         </div>
 
         {/* Preferred name + Gender ────────────────────────────────────── */}
-        <div className="grid gap-3" style={{ gridTemplateColumns: '1fr 148px' }}>
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_148px]">
           <div className="flex flex-col gap-1">
             <Label htmlFor="preferred_name" className="bt-label bt-label-upper text-brand-gold/70">
               Preferred name
@@ -792,7 +792,7 @@ export function NewClientForm() {
         </div>
 
         {/* Date + Time ────────────────────────────────────────────────── */}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           {/* R3.7: dd-MMM-yyyy text field + calendar icon → hidden date picker */}
           <div className="flex flex-col gap-1">
             <Label htmlFor="birth_date" className="bt-label bt-label-upper text-brand-gold/70">
@@ -802,14 +802,14 @@ export function NewClientForm() {
               <Input
                 id="birth_date"
                 type="text"
-                placeholder="05-Feb-1984"
+                placeholder="DD-MMM-YYYY"
                 value={form.birth_date_display}
                 aria-required="true"
                 aria-label="Birth date in DD-MMM-YYYY format"
                 aria-invalid={!!errors.birth_date}
                 className={cn(
                   darkInputCls(!!errors.birth_date),
-                  'pr-8 placeholder:text-brand-gold/25',
+                  'pr-12 placeholder:text-brand-gold/60',
                 )}
                 style={errors.birth_date ? wellStyleError : wellStyle}
                 onChange={(e) => handleDateDisplayChange(e.target.value)}
@@ -819,12 +819,12 @@ export function NewClientForm() {
                 type="button"
                 aria-label="Open date picker"
                 onClick={openCalendar}
-                className="absolute right-2 flex items-center justify-center transition-colors duration-150"
+                className="absolute right-0 inline-flex size-11 items-center justify-center rounded-md transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[var(--folio-focus)]"
                 style={{ color: 'oklch(0.58 0.025 80)' }}
                 onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.color = 'var(--brand-gold)' }}
                 onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.color = 'oklch(0.58 0.025 80)' }}
               >
-                <CalendarDays size={14} strokeWidth={1.5} />
+                <CalendarDays size={18} strokeWidth={1.5} />
               </button>
               {/* Hidden date input: triggers the browser's native calendar (R3.7) */}
               <input

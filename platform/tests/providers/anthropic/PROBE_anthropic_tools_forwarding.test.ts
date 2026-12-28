@@ -1,20 +1,18 @@
-/**
- * PROBE_anthropic_tools_forwarding.test.ts — diagnostic probe artifact.
- *
- * Probe authored 2026-05-23 by an investigation agent to verify that
- * AnthropicAdapter.chat() does NOT forward `request.tools` or
- * `request.toolsConfig.tools` to the underlying streamText() call.
- *
- * Result on 2026-05-23 (main HEAD): streamText invoked with keys
- *   "model,messages,maxOutputTokens" — args.tools === undefined for both
- *   request.tools and request.toolsConfig.tools.
- *
- * This file is parked as a skipped describe block. Re-enable / replace
- * after AnthropicAdapter.chat() is amended to translate request.tools and
- * toolsConfig into provider arguments.
- */
-import { describe, it } from 'vitest';
+import { expect, it, vi } from 'vitest'
+import { adapterAnthropic } from '@/lib/adapters/providers/adapter_anthropic'
+import type { ModelMeta } from '@/lib/models/registry'
 
-describe.skip('PROBE — AnthropicAdapter.chat tools forwarding (re-enable post-fix)', () => {
-  it('placeholder — see file header', () => {});
-});
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/metering/context', () => ({ meterSharedModel: () => ({}) }))
+vi.mock('@ai-sdk/anthropic', () => ({ anthropic: () => ({}) }))
+
+it('passes named tools and their input schema to the Anthropic stream options', () => {
+  const schema = { type: 'object' as const, properties: { date: { type: 'string' as const } }, required: ['date'] }
+  const options = adapterAnthropic.prepareRequest({
+    callType: 'synthesis', messages: [], systemPrompt: '',
+    tools: [{ name: 'calendar', description: 'Daily timing', parameters: schema }],
+  }, { id: 'fixture', provider: 'anthropic', quirks: {} } as ModelMeta)
+  expect(options.tools).toMatchObject({
+    calendar: { description: 'Daily timing', inputSchema: { jsonSchema: schema } },
+  })
+})

@@ -6,12 +6,29 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { Suspense } from 'react'
 import type { Chart } from '@/lib/db/types'
+import { isPreparing } from '@/lib/roster/filter'
 import { fetchConsumedTodayCount } from '@/lib/roster/stats'
 import type { ChartWithMeta, RosterStats } from '@/lib/roster/types'
 import { PageTitle } from '@/components/journey1/Titles'
 import { emptyChartReadiness, getChartReadinessMap } from '@/lib/charts/readiness'
 import { ChartCreatedToast } from '@/components/brahma/ChartCreatedToast'
 import styles from './folio.module.css'
+
+type DashboardProps = {
+  searchParams?: Promise<{ chart_created?: string | string[] }>
+}
+
+const CHART_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** A return hint is not proof that a chart was just created. Reject ambiguous
+ * values here before any client-side URL cleanup can collapse duplicates. */
+function savedChart(value: string | string[] | undefined, charts: ChartWithMeta[]) {
+  if (typeof value !== 'string' || !CHART_ID.test(value)) return null
+  const matches = charts.filter(chart => chart.id === value)
+  if (matches.length !== 1 || !matches[0].canBuild) return null
+  const { id, name } = matches[0]
+  return { id, name }
+}
 
 /**
  * Dashboard — role-gated roster (Unit 3.consult_nav, Commit 1).
@@ -26,7 +43,7 @@ import styles from './folio.module.css'
  *
  * Tier/depth selectors are not rendered anywhere (tier excision: concurrent unit).
  */
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: DashboardProps) {
   const user = await getServerUser()
   if (!user) redirect('/login')
 
@@ -56,7 +73,7 @@ export default async function DashboardPage() {
   // from the shared resolver so the directory, workspace and Paripraśna gate agree.
   const [readinessMap, consumedToday] = await Promise.all([
     getChartReadinessMap(chartIds),
-    fetchConsumedTodayCount(chartIds),
+    role === 'super_admin' ? fetchConsumedTodayCount(chartIds) : null,
   ])
 
   const chartsWithMeta: ChartWithMeta[] = charts.map((c) => {
@@ -73,31 +90,31 @@ export default async function DashboardPage() {
     }
   })
 
+  const created = (await searchParams)?.chart_created
+  const saved = canCreateChart ? savedChart(created, chartsWithMeta) : null
+
   const stats: RosterStats = {
     total: charts.length,
-    inActiveBuild: chartsWithMeta.filter((c) => c.readiness.state === 'building').length,
+    inActiveBuild: chartsWithMeta.filter(isPreparing).length,
     consumedToday,
     predictionsOverdue: 0,
   }
 
   return (
     <div className={`relative min-h-full overflow-hidden ${styles.folio}`} data-testid="dashboard-root" data-role={role}>
-      {/* Chart-created toast: shown when ?chart_created=[id] is present in URL */}
-      <Suspense>
-        <ChartCreatedToast />
-      </Suspense>
       <div className="j1-container">
         <header className={styles.heading}>
           <PageTitle name="charts"/>
           {canCreateChart && (
-            <Link href="/clients/new" aria-label="Nava Jātaka (new chart)" className="j1-btn j1-btn-secondary" data-testid="new-client-link">
+            <Link id="dashboard-new-chart" href="/clients/new" aria-label="Nava Jātaka (new chart)" className="j1-btn j1-btn-secondary" data-testid="new-client-link">
               <span aria-hidden="true" className="leading-none">+</span>
               <PageTitle name="new" as="span" compact/>
             </Link>
           )}
         </header>
+        {created !== undefined && <ChartCreatedToast key={saved?.id} chart={saved} />}
         <Suspense>
-          <ClientRoster charts={chartsWithMeta} stats={stats} canCreateChart={canCreateChart} />
+          <ClientRoster snapshot={crypto.randomUUID()} accountId={user.uid} charts={chartsWithMeta} stats={stats} canCreateChart={canCreateChart} />
         </Suspense>
       </div>
     </div>

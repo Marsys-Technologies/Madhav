@@ -48,7 +48,7 @@ export async function fetchActiveBuilds(): Promise<BuildRow[] | null> {
        LEFT JOIN build_run_assets bra ON bra.run_id = b.id
       WHERE b.state IN ('planned', 'running', 'paused')
       GROUP BY b.id, c.subject_name
-      ORDER BY b.created_at DESC
+      ORDER BY b.created_at DESC, b.id
       LIMIT 20`,
       [],
     )
@@ -79,7 +79,7 @@ export async function fetchRecentBuilds(): Promise<BuildRow[] | null> {
       WHERE b.state IN ('completed', 'failed', 'stopped')
         AND b.ended_at >= NOW() - INTERVAL '24 hours'
       GROUP BY b.id, c.subject_name
-      ORDER BY b.ended_at DESC
+      ORDER BY b.ended_at DESC, b.id
       LIMIT 30`,
       [],
     )

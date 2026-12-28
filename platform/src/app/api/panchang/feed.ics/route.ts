@@ -10,7 +10,7 @@
  * each request — it's stateless except for the revocation check.
  *
  * Token is verified via sign_url.verifyFeedToken; revocation is checked
- * via feed_revocations.isTokenRevoked. Both must pass.
+ * via feed_revocations.readFeedRegistration. Both must pass.
  *
  * Phase: 4C-7 (Item 5)
  */
@@ -18,22 +18,18 @@
 import { NextRequest, NextResponse } from 'next/server'
 import ical, { ICalCalendarMethod } from 'ical-generator'
 import { verifyFeedToken } from '@/lib/security/sign_url'
-import { isTokenRevoked } from '@/lib/panchang/feed_revocations'
+import { appendPanchangDay } from '@/lib/panchang/ics_builder'
+import { todayISTKey } from '@/lib/build/derive'
+import { feedLocation } from '@/lib/panchang/locations'
+import { readFeedRegistration } from '@/lib/panchang/feed_revocations'
 import { mapSidecarResponse } from '@/lib/panchang/sidecar_mapper'
 
 const SIDECAR_KEY = process.env.PYTHON_SIDECAR_API_KEY ?? ''
 
-// Location coordinates per location slug (expand as needed)
-const LOCATION_COORDS: Record<string, { lat: number; lon: number; label: string }> = {
-  bhubaneswar: { lat: 20.27, lon: 85.84, label: 'Bhubaneswar, IN' },
-  // Add more as 4C-8 expands location support
-}
-
-const DEFAULT_LOCATION = { lat: 20.27, lon: 85.84, label: 'Bhubaneswar, IN' }
-const DEFAULT_TZ = 330
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10)
+function unavailable() {
+  return new NextResponse('Calendar is incomplete. Please retry later.', {
+    status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '300' },
+  })
 }
 
 function addDays(dateStr: string, days: number): string {
@@ -53,7 +49,7 @@ async function fetchPanchangFromSidecar(
     const r = await fetch(`${sidecarUrl}/api/compute/panchanga`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': SIDECAR_KEY },
-      body: JSON.stringify({ date, lat, lon, tz_offset_minutes: DEFAULT_TZ }),
+      body: JSON.stringify({ date, lat, lon, tz_offset_minutes: 330 }),
     })
     if (!r.ok) return null
     return (await r.json()) as Record<string, unknown>
@@ -85,17 +81,16 @@ export async function GET(request: NextRequest) {
   const { payload } = verifyResult
 
   // 2. Check revocation list by jti (no PII in token — jti is random)
-  const revoked = await isTokenRevoked(payload.jti)
-  if (revoked) {
-    return new NextResponse('Feed token has been revoked.', { status: 401 })
+  const registration = await readFeedRegistration(payload.jti).catch(() => undefined)
+  if (registration === undefined) return unavailable()
+  if (!registration || registration.revoked_at != null) {
+    return new NextResponse('Inactive feed token', { status: 401 })
   }
-
-  // 3. Resolve location
-  const locationSlug = payload.location.toLowerCase()
-  const locationInfo = LOCATION_COORDS[locationSlug] ?? DEFAULT_LOCATION
+  const locationInfo = feedLocation(payload.location)
+  if (!locationInfo) return new NextResponse('Unsupported location', { status: 400 })
 
   // 4. Build rolling 90-day feed
-  const today = todayIso()
+  const today = todayISTKey()
   const FEED_DAYS = 90
 
   // Fetch up to 90 days of panchang — but we're smart about it:
@@ -127,63 +122,11 @@ export async function GET(request: NextRequest) {
       batch.map((date) => fetchPanchangFromSidecar(date, locationInfo.lat, locationInfo.lon)),
     )
 
-    for (const result of results) {
-      if (result.status === 'rejected' || !result.value) continue
-      try {
-        const panchang = mapSidecarResponse(result.value)
-        // Extract inauspicious windows
-        if (panchang.timings.inauspicious) {
-          const inaus = panchang.timings.inauspicious as Record<
-            string,
-            { start: string | null; end: string | null } | null
-          >
-          const inauspKeys = ['rahu_kalam', 'yamagandam', 'gulika_kalam', 'bhadra']
-          const labels: Record<string, string> = {
-            rahu_kalam: 'Rahu Kalam',
-            yamagandam: 'Yamagandam',
-            gulika_kalam: 'Gulika Kalam',
-            bhadra: 'Bhadra',
-          }
-          for (const key of inauspKeys) {
-            const w = inaus[key]
-            if (!w?.start) continue
-            const start = new Date(w.start)
-            const end = w.end ? new Date(w.end) : new Date(start.getTime() + 90 * 60 * 1000)
-            if (isNaN(start.getTime())) continue
-            cal.createEvent({
-              start,
-              end,
-              summary: `⚠️ ${labels[key] ?? key} — Avoid`,
-              description: `${labels[key] ?? key} inauspicious period.`,
-              location: locationInfo.label,
-              categories: [{ name: 'MARSYS-Panchang/avoid' }],
-            })
-          }
-        }
-        // Extract special yogas
-        if (Array.isArray(panchang.special_yogas)) {
-          const sunrise = panchang.timings.sunrise_utc ? new Date(panchang.timings.sunrise_utc) : null
-          const sunset = panchang.timings.sunset_utc ? new Date(panchang.timings.sunset_utc) : null
-          for (const yoga of panchang.special_yogas) {
-            const y = yoga as { name?: string; score?: number; start?: string | null; end?: string | null }
-            if (!y.name) continue
-            const start = y.start ? new Date(y.start) : sunrise
-            if (!start || isNaN(start.getTime())) continue
-            const end = y.end ? new Date(y.end) : sunset ?? new Date(start.getTime() + 90 * 60 * 1000)
-            const stars = '★'.repeat(Math.round(Math.max(1, Math.min(5, y.score ?? 3))))
-            cal.createEvent({
-              start,
-              end,
-              summary: `✨ ${y.name} ${stars}`,
-              description: `${y.name} — auspicious yoga.`,
-              location: locationInfo.label,
-              categories: [{ name: 'MARSYS-Panchang/auspicious' }],
-            })
-          }
-        }
-      } catch {
-        // Skip days where mapping fails — don't abort the whole feed
-      }
+    for (const [i, result] of results.entries()) {
+      if (result.status === 'rejected' || !result.value || result.value.ok !== true) return unavailable()
+      const day = mapSidecarResponse(result.value)
+      if (day.date !== batch[i] || day.lat !== locationInfo.lat || day.lon !== locationInfo.lon
+        || !appendPanchangDay(cal, day, locationInfo.label + ', IN')) return unavailable()
     }
   }
 
@@ -193,7 +136,7 @@ export async function GET(request: NextRequest) {
     status: 200,
     headers: {
       'Content-Type': 'text/calendar; charset=utf-8',
-      'Cache-Control': 'public, max-age=43200', // 12 hours
+      'Cache-Control': 'private, no-store',
     },
   })
 }

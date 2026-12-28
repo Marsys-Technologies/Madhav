@@ -85,13 +85,16 @@ describeIf('get_dasha_lord_capability — live DB', () => {
     expect(mercury['warning_score']).toBeGreaterThanOrEqual(2)
     expect(mercury['warning_tier']).toBe('elevated')
 
-    // Rahu/Ketu classically own no sign — house_class is honestly null, not fabricated, and the
-    // gap is disclosed via judgment_flags (never silently dropped).
-    const rahu = rows.find(r => r['lord'] === 'Rahu')!
-    expect(rahu['house_class']).toBeNull()
-    const judgment_flags = content['judgment_flags'] as Array<{ code: string; detail?: string } | string>
-    expect(judgment_flags.some(f =>
-      typeof f !== 'string' && f.code === 'house_class_unresolved' && (f.detail ?? '').includes('Rahu')
-    )).toBe(true)
+    // DR-9 / VAL-ROOT includes node aspects in ga_vichara.valence_pass.
+    // Both nodes have a stored neutral actor_primary_class despite owning no sign.
+    const flags = content['judgment_flags'] as Array<{ code: string; detail?: string } | string>
+    for (const lord of ['Rahu', 'Ketu']) {
+      const node = rows.find(r => r['lord'] === lord)!
+      expect(node['house_class']).toBe('neutral')
+      expect((node['fact_ids'] as string[]).length).toBeGreaterThan(1)
+      expect(flags.some(f =>
+        typeof f !== 'string' && f.code === 'house_class_unresolved' && (f.detail ?? '').includes(lord)
+      )).toBe(false)
+    }
   })
 })

@@ -394,10 +394,8 @@ async function fetchD1GrahaPlacement(
 }
 
 /** A graha's placement in a named divisional chart (varga != D1), via chart_divisionals.
- *  Canonical row per (chart, ayanamsha, varga, graha) is the one tagged `formula_provenance_text
- *  = 'whole_sign'` — verified to be the only row in that table carrying BOTH sign and house
- *  populated consistently (other rows are per-formula annotations: dignity tables, saptavargaja
- *  weights, Jaimini karaka labels, etc. that share the varga/graha key but not house). */
+ *  ga_vargas writes both rulers and occupants as whole_sign rows. A ruler may
+ *  govern two houses without occupying either, so pin the occupant fact. */
 async function fetchVargaGrahaPlacement(
   ctx: ResolveCtx,
   grahaFullName: string,
@@ -407,9 +405,10 @@ async function fetchVargaGrahaPlacement(
     `SELECT id, sign, house
      FROM chart_divisionals
      WHERE chart_id = $1 AND ayanamsha_id = $2 AND varga = $3 AND graha = $4
+       AND fact_category = 'varga_house_occupant' AND fact_key = 'house'
        AND formula_provenance_text = 'whole_sign'
        ${divisionalBuildFence(ctx, 5)}
-     LIMIT 1`,
+     ORDER BY id LIMIT 1`,
     withBuildParam(ctx, [ctx.chart_id, ctx.ayanamsha_id, varga, grahaFullName]),
   )
   const row = res.rows[0]
@@ -578,8 +577,10 @@ async function fetchVargaOccupantsOfHouse(
   const res = await query<{ id: string; graha: string }>(
     `SELECT id, graha FROM chart_divisionals
      WHERE chart_id = $1 AND ayanamsha_id = $2 AND varga = $3 AND house = $4
+       AND fact_category = 'varga_house_occupant' AND fact_key = 'house'
        AND formula_provenance_text = 'whole_sign' AND graha NOT IN ('ALL', 'karya', 'Lagna')
-       ${divisionalBuildFence(ctx, 5)}`,
+       ${divisionalBuildFence(ctx, 5)}
+     ORDER BY graha, id`,
     withBuildParam(ctx, [ctx.chart_id, ctx.ayanamsha_id, varga, house]),
   )
   return { grahas: res.rows.map(r => r.graha), fact_ids: res.rows.map(r => r.id) }

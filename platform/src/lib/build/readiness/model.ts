@@ -167,9 +167,18 @@ export function deriveChartReadiness(input: {
   const timestamps = throughput.map((row) => row.last_built_at).filter((t): t is string => Boolean(t))
   const lastActivity = timestamps.length > 0 ? timestamps.reduce((a, b) => (a > b ? a : b)) : null
 
+  const attempt = latestRun?.state
   return {
     state,
     percent,
+    completedLayerCount: litCount,
+    staleLayers: BRAHMA_LAYER_ORDER.filter(layer => layerData.get(layer)?.hasStale),
+    retryLayers: BRAHMA_LAYER_ORDER.filter(layer =>
+      unresolvedFailure?.preparationRetryAssets?.some(id => assetLayer(id) === layer)),
+    ...(attempt === 'planned' || attempt === 'running' || attempt === 'paused'
+      || attempt === 'completed' || attempt === 'failed' || attempt === 'stopped'
+      ? { latestAttemptState: attempt }
+      : {}),
     label: CHART_READINESS_LABELS[state],
     layerPips,
     lastActivity,

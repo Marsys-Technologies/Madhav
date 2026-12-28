@@ -24,10 +24,10 @@ describe('AI Console layout gate', () => {
     expect(screen.queryByRole('navigation', { name: 'Cockpit sections' })).not.toBeInTheDocument()
   })
 
-  it('nests the SuperAdmin surface under Cockpit', async () => {
+  it('nests the SuperAdmin surface under Operations', async () => {
     mocks.auth.mockResolvedValueOnce({ user: { uid: 'u1' }, profile: { role: 'super_admin', status: 'active' } })
     render(await AiConsoleLayout({ children: <p>console</p> }))
-    expect(screen.getByRole('main').getAttribute('data-breadcrumb')).toBe('Cockpit > AI Console')
+    expect(screen.getByRole('main').getAttribute('data-breadcrumb')).toBe('Operations > AI Console')
     expect(screen.getByRole('navigation', { name: 'Cockpit sections' })).toBeInTheDocument()
   })
 

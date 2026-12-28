@@ -57,7 +57,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(
 describe('connected Build tracker/catalog and Mimamsa event ports', () => {
   it('keeps tracker denial before reads and independent null/empty error policies', async () => {
     h.principal.mockResolvedValueOnce(null)
-    await expect(TrackerPage()).rejects.toThrow('REDIRECT:/admin')
+    await expect(TrackerPage({})).rejects.toThrow('REDIRECT:/admin')
     expect(h.query).not.toHaveBeenCalled()
     h.query.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ rows: [] })
     await expect(fetchActiveBuilds()).resolves.toBeNull()

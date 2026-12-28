@@ -53,7 +53,7 @@ from services.ka_muhurta_seva.service import KaMuhurtaSevaService
 from services.kala_trigger.trigger import compute_trigger_currents, compose_with_ka_sangam
 from services.kala_core.writer_grain import (
     GRAIN_STEP, attest_inputs, bound_candidate, convergence_generation, grain_steps, predicate_generation,
-    refuse_unbound_rewrite)
+    refuse_unbound_cascade, refuse_unbound_rewrite)
 from panchang_engine.swiss_backend import records_swiss_backend
 from services.ka_sangam.window_generation import WindowBindings, generate_windows
 
@@ -387,6 +387,7 @@ class _LegacyKaSangamWriter(WriterBase):
     _final_step_key: 'str | None' = None
     _pred_dicts: Sequence[dict] = ()      # the admitted predicates of the run (set by plan_substeps); () = none planned, so nothing to be vacuous about
     _planned_near_date: date | None = None
+    _locked_legacy_ids: list[int] | None = None
 
     # ── plan ─────────────────────────────────────────────────────────────────
 
@@ -402,6 +403,7 @@ class _LegacyKaSangamWriter(WriterBase):
             # SR-K9-BIND B1b: a build bound to no candidate never rewrites a published head in place (read-only check, before any ledger
             # or delete); the same check guards every kala_convergence DELETE/INSERT through `convergence_generation` in run_substep.
             refuse_unbound_rewrite(conn, chart_id, 'ka_sangam')
+            refuse_unbound_cascade(conn, chart_id, 'ka_sangam')
 
         # K9-WRITE-SCOPE F4: the resume ledger is keyed by the generation this
         # build reads (resolved from the DATABASE, never from ctx.config — the
@@ -684,9 +686,17 @@ class _LegacyKaSangamWriter(WriterBase):
         # build's own rows (K9-WRITE-SCOPE F1).
         candidate = getattr(self, '_candidate', None)
         if not dry_run:
-            self._conv_generation = convergence_generation(conn, chart_id, candidate)
+            # Keep any legacy parent inserted after our lock scan out of all
+            # four DELETE paths. Candidate ownership uses its existing lock.
+            if candidate is None:
+                self._locked_legacy_ids = []
+                self._conv_generation = convergence_generation(conn, chart_id, None, locked_ids=self._locked_legacy_ids)
+            else:
+                self._locked_legacy_ids = None
+                self._conv_generation = convergence_generation(conn, chart_id, candidate)
         elif candidate is None:
             refuse_unbound_rewrite(conn, chart_id, 'ka_sangam')
+            refuse_unbound_cascade(conn, chart_id, 'ka_sangam')
 
         near_today = date.today() if step.key == 'near' else None
         if near_today is not None and self._planned_near_date is not None and near_today != self._planned_near_date:
@@ -694,8 +704,8 @@ class _LegacyKaSangamWriter(WriterBase):
 
         if self._reset_pending and not dry_run:
             with conn.cursor() as cur:
-                cur.execute("DELETE FROM kala_convergence WHERE chart_id = %s AND generation = %s",
-                            (chart_id, self._write_generation()))
+                cur.execute("DELETE FROM kala_convergence WHERE chart_id = %s AND generation = %s AND (generation <> 'legacy' OR convergence_id = ANY(%s::bigint[]))",
+                            (chart_id, self._write_generation(), self._locked_legacy_ids))
                 clear_sangam_substeps(cur, chart_id)
         if step.key == 'near':
             result = self._substep_near(conn, chart_id, dry_run)
@@ -749,14 +759,14 @@ class _LegacyKaSangamWriter(WriterBase):
             with conn.cursor() as cur:
                 cur.execute("SET LOCAL statement_timeout = 0")
             with conn.cursor() as cur:
-                cur.execute("DELETE FROM kala_convergence WHERE chart_id = %s AND generation = %s AND horizon_tier = 'near'",
-                            (chart_id, self._write_generation()))
+                cur.execute("DELETE FROM kala_convergence WHERE chart_id = %s AND generation = %s AND horizon_tier = 'near' AND (generation <> 'legacy' OR convergence_id = ANY(%s::bigint[]))",
+                            (chart_id, self._write_generation(), self._locked_legacy_ids))
                 # Only clear the lifetime tier here when there are no lifetime substeps.
                 # Otherwise each lifetime substep replaces its own signal's rows.
                 if not self._lt_preds:
                     cur.execute(
-                        "DELETE FROM kala_convergence WHERE chart_id = %s AND generation = %s AND horizon_tier = 'lifetime'",
-                        (chart_id, self._write_generation()),
+                        "DELETE FROM kala_convergence WHERE chart_id = %s AND generation = %s AND horizon_tier = 'lifetime' AND (generation <> 'legacy' OR convergence_id = ANY(%s::bigint[]))",
+                        (chart_id, self._write_generation(), self._locked_legacy_ids),
                     )
 
         # run_substep already verified this plan day; direct unplanned calls retain the legacy clock.
@@ -795,8 +805,8 @@ class _LegacyKaSangamWriter(WriterBase):
         if not dry_run and signal_id:
             with conn.cursor() as cur:
                 cur.execute(
-                    "DELETE FROM kala_convergence WHERE chart_id = %s AND generation = %s AND signal_id = %s::uuid AND horizon_tier = 'lifetime'",
-                    (chart_id, self._write_generation(), str(signal_id)),
+                    "DELETE FROM kala_convergence WHERE chart_id = %s AND generation = %s AND signal_id = %s::uuid AND horizon_tier = 'lifetime' AND (generation <> 'legacy' OR convergence_id = ANY(%s::bigint[]))",
+                    (chart_id, self._write_generation(), str(signal_id), self._locked_legacy_ids),
                 )
 
         if self._birth_year is None:

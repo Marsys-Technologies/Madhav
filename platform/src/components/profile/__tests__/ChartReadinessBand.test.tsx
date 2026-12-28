@@ -15,14 +15,14 @@ const LABELS: Record<ChartReadinessState, string> = {
   building: 'Building',
   'partially-built': 'Partially built',
   ready: 'Ready',
-  failed: 'Failed',
+  failed: 'Preparation needs attention',
   'needs-rebuild': 'Needs rebuild',
 }
 
 function fixture(overrides: Partial<ChartReadiness> & { state: ChartReadinessState }): ChartReadiness {
   return {
     percent: 0,
-    label: LABELS[overrides.state],
+    label: overrides.state === 'failed' ? 'Failed' : LABELS[overrides.state],
     layerPips: [
       { layer: 'brahmagyan', state: 'lit' },
       { layer: 'ganita', state: 'lit' },
@@ -40,23 +40,25 @@ function fixture(overrides: Partial<ChartReadiness> & { state: ChartReadinessSta
 }
 
 describe('ChartReadinessBand', () => {
-  it('shows Needs rebuild with a zero progressbar and retry copy', () => {
+  it('shows Needs rebuild with a zero progressbar and viewer-safe recovery', () => {
     render(<ChartReadinessBand readiness={fixture({ state: 'needs-rebuild' })} />)
     expect(screen.getByText('Needs rebuild')).toBeInTheDocument()
     expect(screen.getByText('Gaṇita')).toBeInTheDocument()
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
-    expect(screen.getByText(/retry in nirmāṇa/i)).toBeInTheDocument()
+    expect(screen.queryByText(/nirmāṇa/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/ask the chart owner or an administrator/i)).toBeInTheDocument()
   })
 
-  it('links the retry path to Nirmāṇa only for users who can build', () => {
+  it('links preparation details to Nirmāṇa only for users who can build', () => {
     const { unmount } = render(
       <ChartReadinessBand readiness={fixture({ state: 'needs-rebuild' })} chartId="c1" canBuild />,
     )
-    expect(screen.getByRole('link', { name: /retry in nirmāṇa/i })).toHaveAttribute('href', '/clients/c1/nirmana')
+    expect(screen.getByRole('link', { name: /view preparation details/i })).toHaveAttribute('href', '/clients/c1/nirmana')
     unmount()
     render(<ChartReadinessBand readiness={fixture({ state: 'needs-rebuild' })} chartId="c1" canBuild={false} />)
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
-    expect(screen.getByText(/retry in nirmāṇa/i)).toBeInTheDocument()
+    expect(screen.queryByText(/nirmāṇa/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/ask the chart owner or an administrator/i)).toBeInTheDocument()
   })
 
   it.each(Object.entries(LABELS))('renders the %s state label as text', (state, label) => {
@@ -77,17 +79,18 @@ describe('ChartReadinessBand', () => {
 
   it('shows active run context while building', () => {
     render(<ChartReadinessBand readiness={fixture({ state: 'building', activeRunId: 'abcdef12-3456' })} />)
-    expect(screen.getByText(/build run abcdef12 in progress/i)).toBeInTheDocument()
+    expect(screen.getByText(/preparation underway/i)).toBeInTheDocument()
+    expect(screen.queryByText(/abcdef12/i)).not.toBeInTheDocument()
   })
 
-  it('says readings continue while a non-blocking recalibration run is active', () => {
+  it('identifies recalibration without promising a new reading', () => {
     render(
       <ChartReadinessBand
         readiness={fixture({ state: 'ready', percent: 100, activeRunId: 'recal123-4567', activeRunBlocksReadings: false })}
       />,
     )
-    expect(screen.getByText(/recalibration run recal123 in progress/i)).toBeInTheDocument()
-    expect(screen.getByText(/readings continue/i)).toBeInTheDocument()
+    expect(screen.getByText(/recalibration in progress/i)).toBeInTheDocument()
+    expect(screen.queryByText(/recal123/i)).not.toBeInTheDocument()
   })
 
   it('shows last activity when available', () => {

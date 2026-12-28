@@ -5,7 +5,7 @@
  *   - lists every gate in the registry grouped by class
  *   - shows current effective value + override status
  *   - renders an ayanamsha-registry block (read-only display)
- *   - exposes a chart-id dropdown for per_chart-scoped gates (MVP stub)
+ *   - reports global values only, without implying per-chart overrides
  *
  * Editing routes through `POST /cockpit/command-center/api/edit`.
  */
@@ -26,23 +26,12 @@ const CLASS_LABELS: Record<GateClass, string> = {
   data_source: 'Data sources',
 }
 
-// MVP chart-id dropdown source. Real chart list lands when 2c's chart-table
-// wiring closes; for now the dropdown is a server-rendered stub.
-const STUB_CHART_IDS = ['native_abhisek', 'guest']
-
-export default async function CommandCenterPage({
-  searchParams,
-}: {
-  searchParams?: Promise<{ chart?: string }>
-}) {
+export default async function CommandCenterPage() {
   // Auth gate — page-level requireSuperAdmin equivalent.
   const ctx = await getServerUserWithProfile()
   if (!ctx) redirect('/login')
   if (ctx.profile.status !== 'active') redirect('/login')
   if (ctx.profile.role !== 'super_admin') redirect('/dashboard')
-
-  const params = (await searchParams) ?? {}
-  const selectedChart = params.chart ?? STUB_CHART_IDS[0]
 
   const gates = await readAllGatesGlobal()
   const grouped = new Map<GateClass, typeof gates>()
@@ -55,26 +44,9 @@ export default async function CommandCenterPage({
     <div className={styles.commandCenter} data-testid="command-center-page">
       <header className="mb-6 flex flex-wrap items-baseline justify-between gap-3">
         <h1 className="bt-display">Command Center</h1>
-        <form method="get" className={styles.chartControls}>
-          <label htmlFor="chart-select" className="bt-body text-muted-foreground">
-            Chart
-          </label>
-          <select
-            id="chart-select"
-            name="chart"
-            defaultValue={selectedChart}
-            data-testid="chart-select"
-          >
-            {STUB_CHART_IDS.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-          <button type="submit">
-            Apply
-          </button>
-        </form>
+        <p className="bt-body text-muted-foreground">
+          Global settings · Read only. Individual chart overrides are excluded.
+        </p>
       </header>
 
       {(Object.keys(CLASS_LABELS) as GateClass[]).map((cls) => {

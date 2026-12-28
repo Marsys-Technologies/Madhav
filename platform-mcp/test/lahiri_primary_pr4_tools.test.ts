@@ -129,12 +129,13 @@ describe('PR-4: tools that sent no ayanamsha id now pin the primary', () => {
     })
   }
 
-  it('phala_rectification_get labels the pooled best-offset values "consensus over five ayanamshas"', async () => {
+  it('phala_rectification_get quarantines a legacy platform result', async () => {
     mockFetch.mockImplementation(async () => capabilityOk({ candidates: [], best_lel_fit_score: 0.1 }))
     const r = await ganita.get('phala_rectification_get')!.handler({ chart_id: CHART })
     const text = (r.content ?? []).map((x) => x.text ?? '').join('\n')
-    expect(text).toContain('consensus over five ayanamshas')
-    expect(ganita.get('phala_rectification_get')!.description).toContain('consensus over five ayanamshas')
+    expect(text).toContain('unavailable')
+    expect(text).not.toContain('best_lel_fit_score')
+    expect(ganita.get('phala_rectification_get')!.description).toContain('Sign stability only')
   })
 
   it('phala_rectification_get passes the short-code aliases through the stored id (kp -> krishnamurti)', async () => {

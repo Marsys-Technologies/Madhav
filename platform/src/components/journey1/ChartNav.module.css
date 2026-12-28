@@ -1,0 +1,25 @@
+/* Keep each title pair together, including when English comes first.
+   Let text enlargement reduce the column count before it splits a word. */
+.tabs:global(.j1-chart-tabs) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr));
+  padding-block: 0.75rem;
+  margin-block: 1rem;
+}
+
+.tabs:global(.j1-chart-tabs) a {
+  display: grid;
+  align-content: center;
+  text-align: center;
+  padding-inline: 0.25rem;
+}
+
+.tabs:global(.j1-chart-tabs) a :global(.j1-title) > :is(span, small) {
+  overflow-wrap: break-word;
+  text-wrap: balance;
+  letter-spacing: normal;
+}
+
+.tabs:global(.j1-chart-tabs) a :global(.j1-title) > span {
+  font-size: clamp(1rem, 1.4vw, 1.125rem);
+}

@@ -31,13 +31,13 @@ const route = src('src/app/api/chat/consult/route.ts')
 
 // ─── Type definitions ─────────────────────────────────────────────────────────
 
-describe.skip('QueryRequest.abortSignal', () => {
+describe('QueryRequest.abortSignal', () => {
   it('is declared in adapters/types.ts', () => {
     expect(types).toContain('abortSignal?: AbortSignal')
   })
 })
 
-describe.skip('StreamTextOptions.abortSignal', () => {
+describe('StreamTextOptions.abortSignal', () => {
   it('is declared in adapters/providers/base.ts', () => {
     expect(base).toContain('abortSignal?: AbortSignal')
   })
@@ -45,7 +45,7 @@ describe.skip('StreamTextOptions.abortSignal', () => {
 
 // ─── prepareRequest forwarding ────────────────────────────────────────────────
 
-describe.skip('adapter prepareRequest — abortSignal forwarding', () => {
+describe('adapter prepareRequest — abortSignal forwarding', () => {
   it('anthropic forwards abortSignal', () => {
     expect(anthropic).toContain('req.abortSignal')
     expect(anthropic).toContain('abortSignal: req.abortSignal')
@@ -74,7 +74,7 @@ describe.skip('adapter prepareRequest — abortSignal forwarding', () => {
 
 // ─── stream() loop abort guards ───────────────────────────────────────────────
 
-describe.skip('adapter stream() — for-await abort guard', () => {
+describe('adapter stream() — for-await abort guard', () => {
   it('anthropic stream loop checks aborted', () => {
     expect(anthropic).toContain("req.abortSignal?.aborted")
   })
@@ -112,7 +112,7 @@ describe.skip('panel_strategy — abortSignal propagation', () => {
   })
 })
 
-describe.skip('panel/member_runner — abortSignal propagation', () => {
+describe('panel/member_runner — abortSignal propagation', () => {
   it('runAdapter call includes abortSignal', () => {
     expect(memberRunner).toContain('request.abortSignal')
     expect(memberRunner).toContain('abortSignal: request.abortSignal')
@@ -121,7 +121,7 @@ describe.skip('panel/member_runner — abortSignal propagation', () => {
 
 // ─── Route tool fetch early-exit ─────────────────────────────────────────────
 
-describe.skip('route.ts — tool fetch abort early-exit', () => {
+describe('route.ts — tool fetch abort early-exit', () => {
   it('has early-exit guard before tool execution', () => {
     expect(route).toContain('request.signal.aborted')
   })
@@ -137,7 +137,7 @@ describe.skip('route.ts — tool fetch abort early-exit', () => {
 
 // ─── AbortController unit logic ───────────────────────────────────────────────
 
-describe.skip('AbortController abort propagation logic', () => {
+describe('AbortController abort propagation logic', () => {
   it('aborted signal is detectable via signal.aborted', () => {
     const controller = new AbortController()
     expect(controller.signal.aborted).toBe(false)

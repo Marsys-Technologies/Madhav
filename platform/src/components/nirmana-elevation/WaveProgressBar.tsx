@@ -6,8 +6,8 @@ export function WaveProgressBar({ waveProgress }: { waveProgress: WaveProgressCo
       const complete = wave.required > 0 && wave.earned === wave.required
       const empty = wave.required === 0
       return <li key={wave.wave_id} className={`rounded-md border px-1.5 py-1 text-center text-[10px] ${
-        complete ? 'border-brand-ok/60 bg-brand-ok/10 text-brand-ok'
-          : empty ? 'border-brand-border text-brand-text-3'
+        complete ? 'border-brand-ok/60 bg-brand-ok/10 text-[var(--success)]'
+          : empty ? 'border-brand-border text-[var(--folio-muted)]'
             : 'border-brand-gold-1/50 text-brand-gold-2'
       }`}>
         <span className="block font-semibold">{wave.wave_id}</span>

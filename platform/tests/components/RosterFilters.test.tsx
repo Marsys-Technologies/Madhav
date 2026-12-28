@@ -14,6 +14,8 @@ const BASE_PROPS = {
   view: 'grid' as const,
   places: ['Bhubaneswar', 'Mumbai'],
   onFilterChange: vi.fn(),
+  expanded: true,
+  onExpand: vi.fn(),
   onViewChange: vi.fn(),
 }
 
@@ -43,11 +45,11 @@ describe('RosterFilters', () => {
     expect(hasPlace).toBe(true)
   })
 
-  it('renders disabled dasha select with tooltip title', () => {
+  it('omits dormant controls and internal phase labels', () => {
     const { container } = render(<RosterFilters {...BASE_PROPS} />)
     const dashaSelect = container.querySelector('select[disabled]')
-    expect(dashaSelect).toBeTruthy()
-    expect(dashaSelect?.getAttribute('title')).toContain('Phase 14C')
+    expect(dashaSelect).toBeNull()
+    expect(container.innerHTML).not.toMatch(/dasha|Phase 14C/i)
   })
 
   it('shows Grid and Table toggle buttons', () => {

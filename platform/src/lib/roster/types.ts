@@ -6,7 +6,7 @@ export type { LayerPip, LayerPipState } from '@/lib/build/readiness/types'
 export interface RosterStats {
   total: number
   inActiveBuild: number
-  consumedToday: number
+  consumedToday: number | null
   predictionsOverdue: number
 }
 
@@ -33,7 +33,7 @@ export interface ChartWithMeta extends Chart {
 export interface FilterState {
   q: string
   place: string
-  dasha: string
+  preparing: boolean
   buildMin: number
   buildMax: number
   since: string

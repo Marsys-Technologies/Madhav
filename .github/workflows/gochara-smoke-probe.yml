@@ -11,15 +11,10 @@ name: Gochara Serving Outage Smoke Probe (MR-35)
 # SCHEDULE: runs every 6 hours (00:00 / 06:00 / 12:00 / 18:00 UTC). An outage
 # can start and end between checks. workflow_dispatch supports an on-demand probe.
 #
-# SECRETS:
-#   MARSYS_MCP_URL  — base URL of the deployed MCP endpoint (e.g. https://host/mcp).
-#                     The same secret elev-serving-gates.yml reads as MCP_SERVER_URL.
-#   MARSYS_MCP_KEY  — Bearer token. The same secret referenced across probe workflows.
-#
-# FAIL-LOUD DOCTRINE (mirrors samiksha-daily.yml A5/G2 fix):
-#   A missing MARSYS_MCP_URL secret FAILS the job with ::error:: annotation,
-#   NOT a silent exit-0. A misconfigured probe must never report green — that
-#   is the exact failure mode this workflow exists to prevent.
+# Use the same fixed endpoint and canary credential as the deployment smoke.
+# Only main can run the authenticated check. Keep the bearer out of job outputs,
+# repository secrets, dependency installation, logs and the command line.
+# Explicit PLAN mode never authenticates.
 #
 # PROBE CHECKS (platform/scripts/gochara/smoke_probe.ts):
 #   - gochara_forecast_get       × primary chart (482012f1) + cross-check (cb73cd3d)
@@ -59,34 +54,14 @@ jobs:
     defaults:
       run:
         working-directory: platform
-    env:
-      MCP_SERVER_URL: ${{ secrets.MARSYS_MCP_URL }}
-      MCP_BEARER: ${{ secrets.MARSYS_MCP_KEY }}
-
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - name: Preflight — MARSYS_MCP_URL must be configured (fail loud before any setup cost)
-        # FAIL-LOUD DOCTRINE (mirrors samiksha-daily.yml A5/G2): a missing secret
-        # MUST exit 1 with a visible ::error:: annotation. Silent green on a
-        # misconfigured probe is the exact failure mode MR-35 exists to close.
-        #
-        # DRY_RUN exception: if workflow_dispatch passes dry_run=true, we still
-        # want to see the probe plan even without credentials — allowed, because
-        # plan-mode makes no network calls and cannot produce a false green.
+      - name: Refuse live checks outside main
+        if: github.ref != 'refs/heads/main' && inputs.dry_run != 'true'
+        run: exit 1
         working-directory: ${{ github.workspace }}
-        env:
-          DRY_RUN: ${{ inputs.dry_run }}
-        run: |
-          if [ "${DRY_RUN}" = "true" ]; then
-            echo "[gochara-smoke] dry_run=true — PLAN mode only, no credentials required."
-            exit 0
-          fi
-          if [ -z "${MCP_SERVER_URL}" ]; then
-            echo "::error::[gochara-smoke] MARSYS_MCP_URL secret not configured — failing loudly."
-            echo "[gochara-smoke] Confirm the approved endpoint and credential binding with the monitoring owner. No live probe was attempted."
-            echo "[gochara-smoke] This probe MUST NOT silently report green when misconfigured — that is the failure mode it exists to prevent."
-            exit 1
-          fi
-          echo "[gochara-smoke] MARSYS_MCP_URL is configured; proceeding to live probe."
 
       - uses: actions/checkout@v4
 
@@ -98,20 +73,29 @@ jobs:
 
       - run: npm ci
 
+      - name: Authenticate the existing monitoring identity
+        if: github.ref == 'refs/heads/main' && inputs.dry_run != 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/938361928218/locations/global/workloadIdentityPools/github/providers/github-actions
+          service_account: github-actions@madhav-astrology.iam.gserviceaccount.com
       - name: Run gochara smoke probe (LIVE or explicit PLAN)
         id: probe
-        # PLAN mode (dry_run=true): MCP_SERVER_URL unset so probe self-switches
-        # to plan mode (printPlanAndExit → exit 0). Credentials not needed.
-        # LIVE mode: calls all 3 gochara tools × 2 charts + 2 baseline tools
-        # directly against the deployed connector. Exit 1 = a live check failed.
         env:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          if [ "${DRY_RUN}" = "true" ]; then
-            echo "[gochara-smoke] dry_run=true — running in PLAN mode (unset MCP_SERVER_URL)."
-            unset MCP_SERVER_URL
+          set -eu
+          if [ "$DRY_RUN" = true ]; then
+            unset MCP_SERVER_URL MCP_BEARER MCP_SMOKE_BEARER_TOKEN
+          else
+            test "$GITHUB_REF" = refs/heads/main
+            MCP_BEARER=$(gcloud secrets versions access latest --secret=mcp-canary-key --project=madhav-astrology)
+            test -n "$MCP_BEARER"
+            echo "::add-mask::$MCP_BEARER"
+            export MCP_BEARER
+            export MCP_SERVER_URL=https://amjis-mcp-938361928218.asia-south1.run.app/mcp
           fi
-          npx tsx scripts/gochara/smoke_probe.ts
+          node --import tsx scripts/gochara/smoke_probe.ts
 
       - name: Annotate live probe failure
         if: failure() && steps.probe.outcome == 'failure' && inputs.dry_run != 'true'

@@ -40,6 +40,7 @@ import {
   XFF_MAX_LINES_PER_MIN,
 } from '@/lib/security/session_gate'
 import { proxy } from '@/proxy'
+import { signFeedToken } from '@/lib/security/sign_url'
 
 const SECRET_UID = 'uid-SECRET-9f3a'
 const SECRET_EMAIL = 'victim.person@example.com'
@@ -537,4 +538,22 @@ describe('xff_entry_count observation', () => {
     expect(classifyHost('B.example.org', { SESSION_GATE_PUBLIC_HOSTS: 'a.example.org, b.example.org' })).toBe('public')
     expect(classifyHost(null)).toBe('other')
   })
+})
+
+it('admits only signed calendar reads without a browser session', async () => {
+  setMode('enforce')
+  vi.stubEnv('SESSION_SECRET', 'calendar-fixture-only')
+  try {
+    const now = Math.floor(Date.now() / 1000)
+    const token = signFeedToken({ jti: 'fixture', location: 'mumbai', issued_at: now, expires_at: now + 60 })
+    const read = (path: string, method = 'GET') => proxy(new NextRequest('https://local.invalid/api/panchang/' + path, { method }))
+    expect((await read('feed.ics?token=' + token)).status).toBe(200)
+    expect((await read('feed.ics')).status).toBe(401)
+    expect((await read('feed.ics?token=invalid')).status).toBe(401)
+    expect((await read('feed.ics?token=' + token, 'POST')).status).toBe(401)
+    expect((await read('feed/subscribe?token=' + token, 'POST')).status).toBe(401)
+    expect((await read('ics?token=' + token)).status).toBe(401)
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })

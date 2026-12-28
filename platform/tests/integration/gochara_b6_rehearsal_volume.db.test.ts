@@ -10,8 +10,7 @@
  * REHEARSAL_INTERVALS_PER_OB (default 3), REHEARSAL_OUT (a JSON file for the result table).
  *
  * Classes: the registry's 27 minus `birth_anchor` (its epoch tautology — the 26-class search; CONFIRM with Stream A).
- * Measured phases: construct (builder INSERTs), finalise (digest functions + UPDATE), independent verification rows (builder
- * today — see the rehearsal plan: the builder holds INSERT on the verification table), partition rows, SEAL (as the sealer), the
+ * Measured phases: construct (builder INSERTs), finalise (digest functions + UPDATE), independent verification rows (dedicated verifier role), partition rows, SEAL (as the sealer), the
  * completeness check alone, and CONTENTION: a builder transaction on a second generation while the sealer is sealing the first.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
@@ -47,8 +46,12 @@ const WINDOW_FILES = [...CONTRACT_FILES, M1204, M1206, M1232, M1233, M1216] as c
 
 const BUILDER = 'data_plane_builder'
 const SEALER = 'gochara_sealer'
+const VERIFIER = 'gochara_verifier'
 // What migration 1206 §7 grants the builder EXECUTE on (12 own helpers + 5 contract functions its guards call).
 // The seal principal's functions (names; unique in the schema).
+const VERIFIER_FUNCTIONS = [
+  'ka_gochara_lock_chart(uuid)', 'ka_gochara_generation_is_sealed(uuid, text)',
+] as const
 const SEALER_FUNCTIONS = [
   'ka_gochara_lock_chart', 'ka_gochara_seal_generation', 'ka_gochara_generation_governed', 'ka_gochara_coverage_drift',
   'ka_gochara_horizon_finite_ok', 'ka_gochara_coverage_facts', 'ka_gochara_facts_horizon',
@@ -185,7 +188,7 @@ async function resetSchema(): Promise<void> {
 /** Roles are cluster-global: create each only if absent, and install the production default-privilege
  *  revocation (per database, idempotent). */
 async function ensureRoles(): Promise<void> {
-  for (const r of [OWNER, BUILDER, SEALER])
+  for (const r of [OWNER, BUILDER, SEALER, VERIFIER])
     await pool.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='${r}') THEN CREATE ROLE ${r} NOLOGIN; END IF; END $$`)
   await pool.query(`ALTER DEFAULT PRIVILEGES FOR ROLE ${OWNER} REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`)
 }
@@ -193,7 +196,7 @@ async function ensureRoles(): Promise<void> {
  *  other database on the cluster still needs. */
 async function dropRoles(): Promise<void> {
   await pool.query(`DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;`)
-  for (const r of [BUILDER, SEALER, OWNER]) {
+  for (const r of [BUILDER, SEALER, VERIFIER, OWNER]) {
     await pool.query(`DROP OWNED BY ${r} CASCADE`).catch(() => undefined)
     await pool.query(`DROP ROLE IF EXISTS ${r}`).catch(() => undefined)
   }
@@ -333,10 +336,18 @@ async function partition(c: Q, gen: string, o: { cls?: string; relations?: strin
      VALUES ($1,$2,'event_class',$3,$4,${h},${h},1.0,$5::text[],1,1,0,'{"resolved":1}','build-am5')`,
     [CHART, gen, o.cls ?? CLS, o.legacy ?? LEGACY_CONV, o.relations ?? ['residence']])
 }
+/** The verification row is written AS THE VERIFIER principal (the builder holds no privilege on the table). The harness switches the
+ *  role inside the build transaction; the composed rehearsal runs the verifier as a separate connection. */
 async function verify(c: Q, gen: string, digest: string, who = 'verifier-a', cls = CLS): Promise<void> {
-  await c.query(`INSERT INTO ka_gochara_search_inventory_verification
-     (chart_id, generation, event_class, verifier_id, verifier_version, rederived_inventory_digest) VALUES ($1,$2,$3,$4,'1',$5)`,
-    [CHART, gen, cls, who, digest])
+  const prev = (await c.query<{ u: string; s: string }>(`SELECT current_user AS u, session_user AS s`)).rows[0]!
+  await c.query(`SET LOCAL ROLE ${VERIFIER}`)
+  try {
+    await c.query(`INSERT INTO ka_gochara_search_inventory_verification
+       (chart_id, generation, event_class, verifier_id, verifier_version, rederived_inventory_digest) VALUES ($1,$2,$3,$4,'1',$5)`,
+      [CHART, gen, cls, who, digest])
+  } finally {
+    await c.query(prev.u === prev.s ? 'RESET ROLE' : `SET LOCAL ROLE ${prev.u}`).catch(() => undefined)
+  }
 }
 async function publishAndSeal(gen: string, opts: { role?: string; tz?: string } = {}): Promise<void> {
   if (!opts.role) opts = { ...opts, role: SEALER }   // every seal runs as the separately authorised principal
@@ -412,7 +423,7 @@ describe.runIf(RUN_REHEARSAL && !!TEST_DB_URL)('B6.0 R8-10 — 26-class volume, 
     await window([M1232])
     await window([M1233])
     await seedStatic()
-    await pool.query(`GRANT USAGE ON SCHEMA public TO ${BUILDER}, ${SEALER}`)
+    await pool.query(`GRANT USAGE ON SCHEMA public TO ${BUILDER}, ${SEALER}, ${VERIFIER}`)
     await pool.query(`
       GRANT SELECT, INSERT ON ka_gochara_generation_seal TO ${SEALER};
       GRANT SELECT, UPDATE ON kala_gochara_publication TO ${SEALER};
@@ -422,6 +433,9 @@ describe.runIf(RUN_REHEARSAL && !!TEST_DB_URL)('B6.0 R8-10 — 26-class volume, 
         ka_gochara_search_path_pin, ka_gochara_search_obligation, ka_gochara_search_interval,
         ka_gochara_search_inventory_verification TO ${SEALER}`)
     await pool.query(`GRANT EXECUTE ON FUNCTION ${SEALER_FUNCTIONS.map(f => `public.${f}`).join(', ')} TO ${SEALER}`)
+    await pool.query(`GRANT SELECT, INSERT, DELETE ON ka_gochara_search_inventory_verification TO ${VERIFIER};
+      GRANT SELECT ON ka_gochara_search_inventory, ka_gochara_generation_seal TO ${VERIFIER}`)
+    await pool.query(`GRANT EXECUTE ON FUNCTION ${VERIFIER_FUNCTIONS.map(f => `public.${f}`).join(', ')} TO ${VERIFIER}`)
   }, 300_000)
   afterAll(async () => {
     if (process.env.REHEARSAL_OUT) writeFileSync(process.env.REHEARSAL_OUT, JSON.stringify(out, null, 2))

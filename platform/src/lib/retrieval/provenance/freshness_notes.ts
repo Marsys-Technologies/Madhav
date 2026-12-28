@@ -28,6 +28,7 @@
  * remembered number.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { query } from '@/lib/db/client'
 
 export type FreshnessStatus =
@@ -61,6 +62,14 @@ function freshnessWindow(): { as_of: string; expires_on: string } {
   }
 }
 
+// One large-N answer reads several domains of the same chart. Share one
+// live census within that answer only. Samples always have their own scope.
+const answerNotes = new AsyncLocalStorage<Map<string, Promise<FreshnessNote>>>()
+
+export function withAnswerFreshness<T>(compose: () => Promise<T>): Promise<T> {
+  return answerNotes.run(new Map(), compose)
+}
+
 /**
  * DEFECT-001 freshness contract.
  *
@@ -74,6 +83,14 @@ export async function deriveDefect001Note(
   chartId: string,
   factIdSample?: string[],
 ): Promise<FreshnessNote> {
+  const notes = answerNotes.getStore()
+  if (!notes || factIdSample?.length) return readDefect001Note(chartId, factIdSample)
+  const pending = notes.get(chartId) ?? readDefect001Note(chartId)
+  notes.set(chartId, pending)
+  return pending
+}
+
+async function readDefect001Note(chartId: string, factIdSample?: string[]): Promise<FreshnessNote> {
   const { as_of, expires_on } = freshnessWindow()
   try {
     let totalRefs: number
@@ -94,10 +111,18 @@ export async function deriveDefect001Note(
            FROM bodha_msr_signals m
            WHERE m.chart_id = $1 AND m.constituent_facts_array IS NOT NULL
              AND array_length(m.constituent_facts_array, 1) > 0
+         ), weights AS MATERIALIZED (
+           SELECT fact_id, count(*) AS n FROM refs GROUP BY fact_id
          )
-         SELECT count(*)::text AS total_refs,
-                count(*) FILTER (WHERE cf.fact_id IS NULL)::text AS orphan_refs
-         FROM refs LEFT JOIN chart_facts cf ON cf.chart_id = $1 AND cf.fact_id = refs.fact_id`,
+         -- Probe the fact_id primary key once per distinct reference. Preserve
+         -- multiplicity, chart isolation and null references in both totals.
+         SELECT coalesce(sum(w.n), 0)::text AS total_refs,
+                coalesce(sum(w.n) FILTER (WHERE cf.fact_id IS NULL), 0)::text AS orphan_refs
+           FROM weights w
+           LEFT JOIN LATERAL (
+             SELECT fact_id FROM chart_facts
+              WHERE chart_id = $1 AND fact_id = w.fact_id LIMIT 1
+           ) cf ON true`,
         [chartId],
       )
       totalRefs = Number(res.rows[0]?.total_refs ?? 0)

@@ -96,6 +96,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 
 import { configService } from '@/lib/config/index'
 import { checkRpm } from '@/lib/mcp/rate_limiter_core'
+import { verifyFeedToken } from '@/lib/security/sign_url'
 import { validateServiceToken } from '@/lib/mcp/service_token'
 import { apiError } from '@/lib/errors'
 import { RATE_LIMIT_ERROR_CODE } from '@/lib/limits/spend_ceiling'
@@ -292,8 +293,12 @@ export async function proxy(request: NextRequest) {
     /^\/api\/classical-texts\/[^/%]+\/summary$/.test(pathname) &&
     validateServiceToken(request)
 
+  // Calendar readers do not have a browser session. Only a signed, unexpired
+  // subscription GET can proceed. The handler rechecks it and checks revocation.
+  const isFeedRead = request.method === 'GET' && pathname === '/api/panchang/feed.ics'
+    && verifyFeedToken(request.nextUrl.searchParams.get('token') ?? '').ok
   let verifiedSub: string | undefined
-  if (!isPublic && !isClassicalSummaryService) {
+  if (!isPublic && !isClassicalSummaryService && !isFeedRead) {
     const sessionCookie = request.cookies.get('__session')?.value
     if (!isSessionValid(sessionCookie)) {
       return unauthorized(request, pathname)

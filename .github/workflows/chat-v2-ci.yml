@@ -1,7 +1,7 @@
 name: Chat V2 — Workstream CI
 
 # Chat V2 workstream CI. Stages 1/2/3 (lint+typecheck+unit, component+integration,
-# E2E chromium) are HARD gates; 5/6/7 follow.
+# E2E chromium) are HARD gates; 6/7 also run dedicated browser component tests.
 #
 # CI efficiency audit (2026-07-31) removed Stages 4, 10, 11, 12, 13, 14 and 15.
 # They were not "not yet activated" — they were unreachable:
@@ -13,7 +13,7 @@ name: Chat V2 — Workstream CI
 #     dependency in platform/package.json.
 #   - Stage 15 was `if: ${{ false }}`.
 # The old weekly `schedule:` went with them — it existed solely for Stage 13. The
-# nightly cron below is a NEW trigger, for Stage 7 (see that job's comment).
+# nightly cron below is a NEW trigger, for the scheduled browser gates.
 # Re-add any removed stage as a real gate when the work item lands; do not restore
 # the label-gated scaffolding.
 #
@@ -21,8 +21,7 @@ name: Chat V2 — Workstream CI
 
 on:
   schedule:
-    # 02:00 UTC nightly — Stage 7 (performance) only; every other stage is
-    # pull_request-scoped and no-ops on this event.
+    # Daily at 02:00 UTC, including standalone accessibility and performance.
     - cron: '0 2 * * *'
   workflow_dispatch:
   pull_request:
@@ -183,33 +182,12 @@ jobs:
           NEXT_PUBLIC_FIREBASE_APP_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_APP_ID }}
 
   # ─────────────────────────────────────────────────────────────────────────────
-  # Stage 6 — Accessibility (axe-core)
-  # Gate: HARD, nightly/on-demand. NOT on the PR path — the harness is currently
-  #       BROKEN in CI; see the job comment. Expect this to be RED until fixed.
-  # ─────────────────────────────────────────────────────────────────────────────
+  # The component tests bundle the actual chat shell and its CSS. The worker
+  # serves synthetic SSE on loopback and does not use Next, Firebase or cookies.
+  # Stage 3 also checks the Next root document with its normal app configuration.
   stage-6-a11y:
     name: 'Stage 6 — Accessibility (axe-core) [nightly]'
     runs-on: ubuntu-24.04
-    # ⚠️ THIS STAGE HAS NEVER PASSED IN CI. It fails with
-    #     `Error: Timed out waiting 120000ms from config.webServer.`
-    # i.e. the Playwright dev server never boots, so axe-core never runs at all.
-    # `continue-on-error: true` hid that completely: it spent 190s on every chat-v2
-    # PR reporting green while asserting nothing.
-    #
-    # CAUTION FOR ANYONE AUDITING THIS AGAIN — the GitHub API reports
-    # `steps[].conclusion == "success"` for a continue-on-error step EVEN WHEN the
-    # command exited 1. The audit that produced this comment initially concluded
-    # "Stage 6 passes today" from that field and was wrong; only the job LOG shows
-    # `Process completed with exit code 1`. Read the log, not the conclusion field.
-    #
-    # Stage 3 boots the same webServer successfully in the same workflow, so this is
-    # specific to these jobs, not a global harness break — most likely resource
-    # contention from several dev servers starting at once, or a config difference.
-    #
-    # Resolution: taken off the PR path (saves 190s/PR of pure noise) and made a
-    # HARD nightly gate, so the breakage is visible and pressures a fix instead of
-    # being swallowed. TO CLOSE: fix the webServer boot, confirm axe actually runs
-    # green, then move back onto pull_request.
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@v4
@@ -227,33 +205,13 @@ jobs:
         run: npx playwright install chromium --with-deps
 
       - name: a11y — axe-core audit
-        run: npx playwright test tests/e2e/chat-v2/a11y/axe.spec.ts --config=tests/e2e/chat-v2/playwright.config.ts --project=chromium --reporter=github
-        env:
-          MARSYS_FIXTURE_MODE: 'true'
+        run: npx playwright test tests/e2e/chat-v2/a11y/axe.spec.ts --config=tests/e2e/chat-v2/playwright.component.config.ts --project=chromium --reporter=github
 
   # ─────────────────────────────────────────────────────────────────────────────
-  # Stage 7 — Performance (streaming metrics + Web Vitals budgets)
-  # Gate: HARD, but nightly/on-demand rather than per-PR (CI efficiency audit,
-  #       2026-07-31). See the job comment for why it moved off the PR path.
-  # ─────────────────────────────────────────────────────────────────────────────
+  # Stage 7 — streaming and first-paint budgets on a local synthetic transport.
   stage-7-perf:
     name: 'Stage 7 — Performance [nightly]'
     runs-on: ubuntu-24.04
-    # ⚠️ LIKE STAGE 6, THIS HAS NEVER PASSED IN CI. The baseline run's log shows FOUR
-    # `Timed out waiting 120000ms from config.webServer` errors across its two steps —
-    # the dev server never boots, so neither the streaming nor the Web Vitals spec
-    # actually executes. `continue-on-error: true` on both steps hid it entirely,
-    # making this the single most expensive job in the workflow (313s per chat-v2 PR)
-    # while asserting nothing at all.
-    #
-    # See the Stage 6 comment for the API-reports-success-for-continue-on-error trap
-    # that made this look green to a first pass.
-    #
-    # Resolution: off the PR path, HARD nightly, so the breakage is visible instead of
-    # swallowed. Note that perf assertions on shared runners are ALSO a genuine flake
-    # source independent of this — so even once the webServer boot is fixed, prefer
-    # keeping this nightly rather than per-PR. TO CLOSE: fix the boot, confirm both
-    # specs actually run, then decide about promotion.
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@v4
@@ -271,11 +229,7 @@ jobs:
         run: npx playwright install chromium --with-deps
 
       - name: Streaming perf tests
-        run: npx playwright test tests/e2e/chat-v2/perf/streaming.spec.ts --config=tests/e2e/chat-v2/playwright.config.ts --project=chromium --reporter=github
-        env:
-          MARSYS_FIXTURE_MODE: 'true'
+        run: npx playwright test tests/e2e/chat-v2/perf/streaming.spec.ts --config=tests/e2e/chat-v2/playwright.component.config.ts --project=chromium --reporter=github
 
       - name: Web Vitals budget assertions
-        run: npx playwright test tests/e2e/chat-v2/perf/web-vitals.spec.ts --config=tests/e2e/chat-v2/playwright.config.ts --project=chromium --reporter=github
-        env:
-          MARSYS_FIXTURE_MODE: 'true'
+        run: npx playwright test tests/e2e/chat-v2/perf/web-vitals.spec.ts --config=tests/e2e/chat-v2/playwright.component.config.ts --project=chromium --reporter=github

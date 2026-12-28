@@ -3,6 +3,12 @@ import { query } from '@/lib/db/client'
 import type { QueryResultRow } from 'pg'
 import { PROGRAMME_O_WAVE_WPS, PROGRAMME_POST_WAVE_ADDENDA } from '@/lib/nirmana-elevation/programme'
 
+const LATEST_RUNS_SQL = `SELECT b.id::text AS run, b.chart_id::text AS chart_id,
+        c.subject_name AS chart, b.state AS state, b.started_at::text AS started_at, b.ended_at::text AS ended_at,
+        COUNT(a.asset_id)::int AS planned_assets, COUNT(a.asset_id) FILTER (WHERE a.state='complete')::int AS completed_assets
+        FROM build_runs b LEFT JOIN charts c ON c.id=b.chart_id LEFT JOIN build_run_assets a ON a.run_id=b.id
+        GROUP BY b.id,c.subject_name ORDER BY b.created_at DESC,b.id LIMIT 50`
+
 export const OPERATION_SECTIONS = ['foundation', 'health', 'assets', 'programme', 'learning'] as const
 export type OperationSection = typeof OPERATION_SECTIONS[number]
 export type EvidenceRow = Record<string, string | number | boolean | null>
@@ -76,12 +82,6 @@ export async function readOperations(section: OperationSection, read: EvidenceRe
         row => ({ asset: [row.sanskrit_name, row.english_name].filter(Boolean).join(' · ') || row.asset_id,
           id: row.asset_id, layer: LAYERS[String(row.layer)] ?? 'Unmapped', scope: row.scope, kind: row.asset_kind,
           catalogue: row.catalog_status, active: row.is_active, count_contract: row.has_count_contract })),
-      source('Recent build records', 'build_runs / build_run_assets', `SELECT b.id::text AS run, b.chart_id::text AS chart_id,
-        c.subject_name AS chart, b.state AS state, b.started_at::text AS started_at, b.ended_at::text AS ended_at,
-        COUNT(a.asset_id)::int AS planned_assets, COUNT(a.asset_id) FILTER (WHERE a.state='complete')::int AS completed_assets
-        FROM build_runs b LEFT JOIN charts c ON c.id=b.chart_id LEFT JOIN build_run_assets a ON a.run_id=b.id
-        GROUP BY b.id,c.subject_name ORDER BY b.created_at DESC,b.id LIMIT 50`,
-        'Last 50 recorded runs; completed asset records do not by themselves prove chart readiness or quality.', read),
     ])
     notes.push('Chart preparation owns count evaluation and build actions. This register creates no second build writer.')
   } else if (section === 'programme') {
@@ -107,4 +107,19 @@ export async function readOperations(section: OperationSection, read: EvidenceRe
       'Chart review, follow-up and quarantined resonance retain their existing chart-level workflow. No feedback or weight update is performed here.')
   }
   return { generatedAt: new Date().toISOString(), sources, notes }
+}
+
+/** Keep the Asset Register's creation-time window and exact counts for bookmarked history. */
+export async function readLatestRuns(read: EvidenceReader = query) {
+  try {
+    const { rows } = await read(LATEST_RUNS_SQL)
+    return rows.map(row => ({
+      build_id: row.run, chart_id: row.chart_id, chart_name: row.chart, status: row.state,
+      started_at: row.started_at, finished_at: row.ended_at, queued_at: null,
+      steps_complete: row.completed_assets, steps_total: row.planned_assets,
+      ayanamsha_ids: null, engine_version: null,
+    }))
+  } catch {
+    return null
+  }
 }

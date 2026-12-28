@@ -18,6 +18,13 @@ export type ChartReadinessState =
 export interface ChartReadiness {
   state: ChartReadinessState
   percent: number
+  /** Exact numerator of percent. The shared foundation alone does not count. */
+  completedLayerCount?: number
+  /** Verified stale data, distinct from missing or failed work. */
+  staleLayers?: BrahmaLayerId[]
+  retryLayers?: BrahmaLayerId[]
+  /** Public run outcome, independent of unresolved work from previous runs. */
+  latestAttemptState?: 'planned' | 'running' | 'paused' | 'completed' | 'failed' | 'stopped'
   label: string
   layerPips: LayerPip[]
   lastActivity: string | null

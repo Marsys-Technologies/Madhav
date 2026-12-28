@@ -13,9 +13,9 @@ export const EMBED_DIM = 768
 //   docs: https://cloud.google.com/vertex-ai/generative-ai/docs/embeddings/get-text-embeddings
 const VERTEX_BATCH_LIMIT = 250
 
-// Embeddings are pure deterministic functions of (model, text) — safe to
-// cache aggressively. 24-hour TTL is conservative.
+// Reuse an embedding for identical model, retrieval task and text for 24 hours.
 const EMBED_CACHE_TTL_SECONDS = 24 * 60 * 60
+type RetrievalTask = 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY'
 
 // ── Shared infra: cached auth client (re-used across calls) ───────────────────
 
@@ -42,7 +42,7 @@ interface PredictResponse {
   predictions?: Array<{ embeddings?: { values?: number[] } }>
 }
 
-async function callPredict(instances: Array<{ task_type: string; content: string }>): Promise<number[][]> {
+async function callPredict(instances: Array<{ task_type: RetrievalTask; content: string }>): Promise<number[][]> {
   const client = await getAuth().getClient()
   const { token } = await client.getAccessToken()
   const response = await fetch(predictEndpoint(), {
@@ -80,16 +80,19 @@ async function callPredict(instances: Array<{ task_type: string; content: string
 
 /**
  * Embed a single text string. Cached via Memorystore-backed shared cache
- * (24h TTL); on miss, delegates to the batched compute path.
+ * (24h TTL). Indexing callers retain the original document task and cache key.
  *
- * For N > 1 callers should prefer `embedTexts(texts)` directly to avoid
+ * For multiple documents prefer `embedTexts(texts)` directly to avoid
  * N round-trips (the batch path is uncached — callers that want caching
  * for individual texts call this in a loop).
  */
-export async function embedText(text: string): Promise<number[]> {
-  const key = buildKey('vertex-embed', { model: VERTEX_MODEL, text })
+export async function embedText(text: string, task: RetrievalTask = 'RETRIEVAL_DOCUMENT'): Promise<number[]> {
+  // A document and a search query can have identical text but different vectors.
+  const key = buildKey('vertex-embed', task === 'RETRIEVAL_DOCUMENT'
+    ? { model: VERTEX_MODEL, text }
+    : { model: VERTEX_MODEL, text, task })
   return cacheGetOrCompute('vertex-embed', key, EMBED_CACHE_TTL_SECONDS, async () => {
-    const [v] = await embedTexts([text])
+    const [v] = await callPredict([{ task_type: task, content: text }])
     return v
   })
 }
@@ -108,7 +111,7 @@ export async function embedTexts(texts: string[]): Promise<number[][]> {
   const out: number[][] = new Array(texts.length)
   for (let start = 0; start < texts.length; start += VERTEX_BATCH_LIMIT) {
     const slice = texts.slice(start, start + VERTEX_BATCH_LIMIT)
-    const instances = slice.map(content => ({ task_type: 'RETRIEVAL_DOCUMENT', content }))
+    const instances = slice.map(content => ({ task_type: 'RETRIEVAL_DOCUMENT' as const, content }))
     const vectors = await callPredict(instances)
     for (let i = 0; i < vectors.length; i++) {
       out[start + i] = vectors[i]

@@ -151,6 +151,9 @@ describe.skipIf(!TEST_DB_URL)('watchdog stuck-asset reaper — live DB (F3 guard
       CREATE UNIQUE INDEX ON asset_throughput (COALESCE(chart_id, '00000000-0000-0000-0000-000000000000'::uuid), asset_id);
 
       CREATE TABLE build_runs (
+        scope      text,
+        scope_target text,
+        resume_requested_at timestamptz,
         id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         chart_id   uuid,
         state      text,

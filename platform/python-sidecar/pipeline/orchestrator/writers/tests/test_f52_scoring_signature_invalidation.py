@@ -251,8 +251,13 @@ def test_signature_records_the_engine_formula_constants():
     sig = scoring_signature()
     assert sig["lambda_formula"] == engine_mod.LAMBDA_V3_FORMULA
     assert sig["term_breakdown_formula"] == engine_mod.TERM_BREAKDOWN_FORMULA
-    assert "w30_modifier" in sig["term_breakdown_formula"]
-    assert "tara_modifier" in sig["term_breakdown_formula"]
+    # N-14 retired the scoring mode. Pin every active operand and guard
+    # against reintroducing the historical annotation as a multiplier.
+    assert engine_mod._NODAL_DRISHTI_MODES == ("removed",)
+    assert sig["term_breakdown_formula"].split(" × ") == [
+        "PROMISE", "PERMISSION", "activity", "tara_modifier", "quality_gates",
+    ]
+    assert "w30_modifier" not in sig["term_breakdown_formula"]
 
 
 def test_signature_digest_is_deterministic():

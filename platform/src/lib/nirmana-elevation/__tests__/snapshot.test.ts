@@ -656,6 +656,34 @@ describe('projectNirmanaElevationSnapshot', () => {
     }
   })
 
+  it('blocks downstream transitions without treating missing denominators as evidence of premature exits', () => {
+    const manifest = defaultManifest()
+    const snapshot = projectNirmanaElevationSnapshot(sources({
+      asset_registry: [
+        ...defaultRegistry,
+        registryAsset({ asset_id: 'ga_fact_identity', layer: 'ganita' }),
+        registryAsset({ asset_id: 'bo_grounding', layer: 'bodha' }),
+        registryAsset({ asset_id: 'ka_unresolved', layer: 'kala', is_active: false }),
+      ],
+      campaign_definitions: [{
+        campaign_id: 'nirmana-elevation', definition_revision: 'v1', definition_status: 'frozen',
+        manifest, manifest_sha256: canonicalManifestDigest(manifest), created_at: observedAt,
+      }],
+      campaign_events: [...foundationLaneEvents(), ...stageEventsThrough('L2')],
+    }), { generatedAt: observedAt })
+    expect(snapshot.progress.assets_total).toBeNull()
+    expect(snapshot.programme.overall.percent).toBeNull()
+    expect(snapshot.campaign.campaign_status).toBe('blocked')
+    expect(snapshot.stages.find((stage) => stage.stage_id === 'L2')?.state).toBe('blocked')
+    expect(snapshot.data_quality.contradictions).toHaveLength(1)
+    const [conflict] = snapshot.data_quality.contradictions
+    expect(conflict).toContain('Frozen asset count: 1. Registry count after exclusions: 3.')
+    expect(conflict).toContain('Registry only (2): ga_fact_identity, ka_unresolved.')
+    expect(conflict).toContain('Unresolved execution obligations in the current registry (1): ka_unresolved.')
+    expect(snapshot.data_quality.gaps).toContainEqual(expect.stringContaining('DENOMINATOR_FROZEN, F0_FOUNDATION, L0, L1'))
+    expect(snapshot.program_sync.supersession_eligible).toBe(false)
+  })
+
   it('pins PROGRAMME_O_WAVE_WPS as fully merged stable history (Ruling R3) and the position chip reads the v2.1 asset-elevation projection, never a stale open-WP reference', () => {
     // Reality changed since this pin was first written: all three O-wave WPs merged
     // (verified via `gh pr view` by exact PR number, plan Ruling R3) — the O-wave race that
@@ -989,10 +1017,28 @@ describe('projectNirmanaElevationSnapshot', () => {
       status: 'source_unavailable',
       candidate_catalogue_sha256: null,
     })
+    expect(unavailable.programme.conform_drift).toBeNull()
     expect(unavailable.sources.find((source) => source.source_id === 'program_monitor')).toMatchObject({
       state: 'unavailable', error_code: 'NIRMANA_SOURCE_UNAVAILABLE',
       error_message: 'Authoritative source is unavailable.',
     })
+  })
+
+  it('reports failed candidate validation separately from unavailability without inferring a drift count', () => {
+    const snapshot = projectNirmanaElevationSnapshot(sources({
+      monitor_observations: [monitorObservation({
+        status: 'source_unavailable', source_state: 'unavailable', source_observed_at: null,
+        source_error_code: 'NIRMANA_UNRESOLVED_OBLIGATION',
+        affected_asset_ids: ['ka_gochara_v5'], current_definition_sha256: null, candidate_definition_sha256: null,
+      })],
+    }), { generatedAt: observedAt })
+    expect(snapshot.sources.find((source) => source.source_id === 'program_monitor')).toMatchObject({
+      state: 'unavailable', error_code: 'NIRMANA_UNRESOLVED_OBLIGATION',
+      error_message: expect.stringContaining('execution obligations'),
+    })
+    expect(snapshot.programme.conform_drift).toBeNull()
+    expect(snapshot.program_sync.affected_asset_ids).toEqual(['ka_gochara_v5'])
+    expect(snapshot.program_sync.supersession_eligible).toBe(false)
   })
 
   it('retains the latest terminal asset error when no active retry has replaced it', () => {
@@ -1713,6 +1759,7 @@ describe('projectNirmanaElevationSnapshot', () => {
 
     expect(snapshot.progress.denominator_status).toBe('reconciling')
     expect(snapshot.progress.assets_total).toBeNull()
+    expect(snapshot.data_quality.contradictions).toContain('The frozen manifest digest differs from the stored digest.')
   })
 
   it('uses only the accepted label catalogue revision and exposes explicit incomplete identity fields', () => {
@@ -2304,6 +2351,8 @@ describe('projectNirmanaElevationSnapshot', () => {
       label_digest: acceptedDigest, recorded_at: observedAt,
     }]), { generatedAt: observedAt })
 
+    expect(snapshot.data_quality.gaps).toContainEqual(expect.stringContaining('Accepted labels without an English name: 1.'))
+    expect(snapshot.data_quality.gaps.join(' ')).not.toContain('Registry entries without a matching accepted catalogue label')
     expect(snapshot.assets[0]).toMatchObject({
       sanskrit_name: 'Praśna Niyama', english_name: 'Prashna Rules', description: 'Governed description',
       identity_quality: 'unversioned_fallback',

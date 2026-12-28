@@ -78,7 +78,7 @@ export const getTaraChanndraBalaCapability: CapabilityDescriptor = {
           ...ayanamshaScopeEcho(aya),
           rows,
           total_matching,
-          more_available: total_matching > rows.length,
+          more_available: total_matching > offset + rows.length,
           ...(total_matching === 0
             ? { empty_reason: `No Tara Bala/Chandra Bala facts for chart ${chartId}${aya.id ? ` ayanamsha '${aya.id}'` : ''}.` }
             : {}),

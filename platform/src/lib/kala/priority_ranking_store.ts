@@ -5,7 +5,9 @@ import {
 } from '@/lib/retrieval/signal_glossary'
 
 export interface PriorityRankingRow {
-  signal_id?: string
+  signal_id?: string | null
+  dated_activations?: string
+  linked_activations?: string
   signal_headline_text?: string | null
   neutral_dignity_downranked?: boolean
   abstention_marker_pattern?: string | null
@@ -74,7 +76,7 @@ export async function readPriorityRankingRows({
   let domainClause = ''
   if (domain_filter && domain_filter.length > 0) {
     params.push(domain_filter)
-    domainClause = ` AND m.domains_affected_array && $${params.length}::text[]`
+    domainClause = ` AND s.domains_affected_array && $${params.length}::text[]`
   }
   params.push(ABSTENTION_MARKER_PATTERNS)
   const abstentionParam = params.length
@@ -92,6 +94,9 @@ export async function readPriorityRankingRows({
               WHERE strpos(lower(m.signal_headline_text), lower(t.p)) > 0
               ORDER BY t.ord LIMIT 1)`
 
+  // Count links before filtering by domain. An unmatched activation has
+  // no known domain and must never acquire a salience or a rank. Return
+  // the counts even for an empty page, from the same database snapshot.
   const sql = `
         WITH scored AS (
           SELECT
@@ -127,14 +132,18 @@ export async function readPriorityRankingRows({
             (m.computed_salience * COALESCE(a.orb_strength, 1.0) *
               (CASE WHEN m.signal_headline_text ILIKE '%dignity%neutral%' THEN 0.3 ELSE 1.0 END)
             ) AS priority_score
-          FROM bodha_msr_signals m
-          JOIN kala_activation a ON m.signal_id = a.signal_id
+          FROM kala_activation a
+          LEFT JOIN bodha_msr_signals m ON m.signal_id = a.signal_id
             AND a.chart_id = m.chart_id
             AND a.ayanamsha_id = m.ayanamsha_id
-          WHERE m.chart_id = $1
-            AND m.ayanamsha_id = $2
+          WHERE a.chart_id = $1
+            AND a.ayanamsha_id = $2
             AND a.activation_end >= $3::date
-            AND a.activation_start <= $4::date${domainClause}
+            AND a.activation_start <= $4::date
+        ),
+        coverage AS (
+          SELECT count(*) AS dated_activations, count(signal_id) AS linked_activations
+          FROM scored
         ),
         ranked AS (
           SELECT s.*,
@@ -146,10 +155,14 @@ export async function readPriorityRankingRows({
               ORDER BY s.priority_score DESC NULLS LAST, s.signal_id
             ) AS partition_rank
           FROM scored s
-        )
-        SELECT * FROM ranked
+          WHERE s.signal_id IS NOT NULL${domainClause}
+        ),
+        page AS (
+          SELECT * FROM ranked
         WHERE (abstention_marker_pattern IS NULL     AND partition_rank     <= $${topKParam})
            OR (abstention_marker_pattern IS NOT NULL AND pre_exclusion_rank <= $${topKParam})
+        )
+        SELECT page.*, coverage.* FROM coverage LEFT JOIN page ON true
         ORDER BY priority_score DESC NULLS LAST, signal_id
       `
 

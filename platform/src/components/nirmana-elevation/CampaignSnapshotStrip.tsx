@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, CircleHelp, Radio } from 'lucide-react'
 import type { NirmanaElevationSnapshotV2 } from '@/lib/nirmana-elevation/types'
+import { affectedAssetCount, isUnverifiedSnapshot } from './vocab'
 
 type ProgramSyncStatus = NirmanaElevationSnapshotV2['program_sync']['status']
 
@@ -34,7 +35,7 @@ const PROGRAM_SYNC_DETAIL: Record<ProgramSyncStatus, string> = {
   label_refresh_required: 'Governed program labels changed.',
   in_sync: 'No program change detected.',
   release_attention: 'Release evidence requires attention.',
-  source_unavailable: 'The authoritative program monitor cannot be reached.',
+  source_unavailable: 'The monitor could not establish synchronization.',
 }
 
 function formatObservedAt(value: string): string {
@@ -65,7 +66,7 @@ function formatAge(ageSeconds: number | null): string {
 
 function Metric({ label, children }: { label: string; children: React.ReactNode }) {
   return <div className="min-w-0 rounded-lg border border-brand-border bg-brand-bg px-3 py-3">
-    <dt className="text-[10px] font-semibold uppercase tracking-[0.16em] text-brand-text-3">{label}</dt>
+    <dt className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--folio-muted)]">{label}</dt>
     <dd className="mt-1 text-sm font-medium text-brand-text-1">{children}</dd>
   </div>
 }
@@ -75,6 +76,8 @@ export function CampaignSnapshotStrip({ snapshot }: { snapshot: NirmanaElevation
     ? snapshot.layers.find((layer) => layer.layer_id === snapshot.campaign.current_stage)
     : undefined
   const activeAssets = activeAssetCount(snapshot)
+  const unverified = isUnverifiedSnapshot(snapshot)
+  const hasDenominator = snapshot.progress.denominator_status === 'frozen' && snapshot.progress.assets_total !== null
   const denominatorStageAccepted = snapshot.stages.some((stage) => (
     stage.stage_id === 'DENOMINATOR_FROZEN' && stage.state === 'completed'
   ))
@@ -97,7 +100,7 @@ export function CampaignSnapshotStrip({ snapshot }: { snapshot: NirmanaElevation
   const programNeedsAttention = staleProgramObservation
     || !['baseline_missing', 'in_sync'].includes(snapshot.program_sync.status)
   const programUnavailable = snapshot.program_sync.status === 'source_unavailable'
-  const conformDrift = snapshot.programme.conform_drift
+  const conformDrift = programUnavailable ? null : snapshot.programme.conform_drift
   const conformDriftWarn = conformDrift !== null && (
     conformDrift.without_accepted_receipts > 0
     || ALARMING_SYNC_STATUSES.has(conformDrift.status_echo)
@@ -109,15 +112,18 @@ export function CampaignSnapshotStrip({ snapshot }: { snapshot: NirmanaElevation
         <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-brand-gold-1">Evidence projection</p>
         <h1 id="campaign-snapshot-heading" className="font-serif text-2xl font-medium text-brand-gold-cream">Nirmāṇa campaign</h1>
       </div>
-      <p className="flex items-center gap-1.5 text-xs text-brand-text-3"><Radio aria-hidden="true" className="size-3.5" />Snapshot refreshed {formatObservedAt(snapshot.generated_at)}</p>
+      <p className="flex items-center gap-1.5 text-xs text-[var(--folio-muted)]"><Radio aria-hidden="true" className="size-3.5" />Snapshot refreshed {formatObservedAt(snapshot.generated_at)}</p>
     </div>
 
+    {unverified && <p className="mb-3 text-sm font-medium text-brand-text-2">
+      Unverified snapshot · {hasDenominator ? 'Counts and labels reflect the available records. Current progress is unconfirmed.' : 'Progress is unavailable until the campaign definition and registry agree.'}
+    </p>}
     <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
       <Metric label="Current position">{stagePosition(snapshot)}</Metric>
       <Metric label="Overall elevation">{denominator}</Metric>
-      <Metric label="Active now">{monitorNotObserved ? 'Unknown — monitor not observed' : activeAssets === 1 ? '1 asset active' : `${activeAssets} assets active`}</Metric>
-      <Metric label="Eligible now">{currentLayer
-        ? <><span className="block">{currentLayer.eligible_next_asset_ids.length === 1 ? '1 asset eligible now' : `${currentLayer.eligible_next_asset_ids.length} assets eligible now`}</span><span className="mt-1 block text-xs font-normal text-brand-text-3">Completion prerequisite: {currentLayer.required_gate}</span></>
+      <Metric label="Active now">{monitorNotObserved ? 'Unknown — monitor not observed' : !hasDenominator || programUnavailable ? 'Unknown' : activeAssets === 1 ? '1 asset active' : `${activeAssets} assets active`}</Metric>
+      <Metric label="Eligible now">{!hasDenominator ? 'Unknown' : currentLayer
+        ? <><span className="block">{currentLayer.eligible_next_asset_ids.length === 1 ? '1 asset eligible now' : `${currentLayer.eligible_next_asset_ids.length} assets eligible now`}</span><span className="mt-1 block text-xs font-normal text-[var(--folio-muted)]">Completion prerequisite: {currentLayer.required_gate}</span></>
         : 'Unknown — no active layer'}</Metric>
       <div
         className={`min-w-0 rounded-lg border px-3 py-3 ${programUnavailable
@@ -128,29 +134,30 @@ export function CampaignSnapshotStrip({ snapshot }: { snapshot: NirmanaElevation
               ? 'border-brand-ok/50 bg-brand-ok/10'
               : 'border-brand-border bg-brand-bg'}`}
       >
-        <dt className="text-[10px] font-semibold uppercase tracking-[0.16em] text-brand-text-3">Program synchronization</dt>
+        <dt className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--folio-muted)]">Program synchronization</dt>
         <dd className="mt-1 text-brand-text-1">
           <div role={programNeedsAttention ? 'alert' : 'status'} aria-live={programNeedsAttention ? 'assertive' : 'polite'}>
             <span className="block text-sm font-medium">{PROGRAM_SYNC_COPY[snapshot.program_sync.status]}</span>
             <span className="mt-1 block text-xs font-normal text-brand-text-2">{staleProgramObservation
               ? 'Observation stale — synchronization may be outdated.'
               : PROGRAM_SYNC_DETAIL[snapshot.program_sync.status]}</span>
-            <span className="mt-1 block text-xs font-normal text-brand-text-3">Observation age: {formatAge(snapshot.program_sync.age_seconds)}</span>
-            <span className="block text-xs font-normal text-brand-text-3">Affected assets: {monitorNotObserved ? 'Unknown' : snapshot.program_sync.affected_asset_ids.length}</span>
+            <span className="mt-1 block text-xs font-normal text-[var(--folio-muted)]">Observation age: {formatAge(snapshot.program_sync.age_seconds)}</span>
+            <span className="block text-xs font-normal text-[var(--folio-muted)]">Affected assets: {affectedAssetCount(snapshot.program_sync) ?? 'Unknown'}</span>
           </div>
         </dd>
       </div>
     </dl>
 
     {(snapshot.data_quality.verdict !== 'reliable' || caveats.length > 0 || snapshot.release.production_in_sync === false) && (
-      <aside role="status" className="mt-3 flex gap-2 rounded-lg border border-brand-warn/50 bg-brand-bg px-3 py-2 text-sm text-brand-text-2">
+      <aside role="status" className="mt-3 flex gap-2 wrap-anywhere rounded-lg border border-brand-warn/50 bg-brand-bg px-3 py-2 text-sm text-brand-text-2">
         {snapshot.data_quality.verdict === 'reliable' && snapshot.release.production_in_sync !== false
           ? <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand-ok" />
           : <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand-warn" />}
         <div>
           <p className="font-medium text-brand-text-1">{snapshot.data_quality.verdict === 'reliable' ? 'Release attention' : `Data quality: ${snapshot.data_quality.verdict}`}</p>
           {snapshot.release.production_in_sync === false && <p>Production is not in sync with main.</p>}
-          {caveats.map((caveat) => <p key={caveat}>{caveat}</p>)}
+          {snapshot.data_quality.contradictions.map((conflict) => <p key={conflict} className="mt-2 whitespace-pre-line">{conflict}</p>)}
+          {snapshot.data_quality.gaps.map((gap) => <p key={gap} className="mt-1">{gap}</p>)}
         </div>
       </aside>
     )}
@@ -164,7 +171,7 @@ export function CampaignSnapshotStrip({ snapshot }: { snapshot: NirmanaElevation
       >
         {conformDriftWarn
           ? <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand-warn" />
-          : <Radio aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand-text-3" />}
+          : <Radio aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--folio-muted)]" />}
         <p className="text-brand-text-1">{conformDrift.affected} registry contracts differ from the T0 baseline — {conformDrift.with_accepted_receipts} under active elevation with accepted receipts, {conformDrift.without_accepted_receipts} unexplained.</p>
       </aside>
     )}

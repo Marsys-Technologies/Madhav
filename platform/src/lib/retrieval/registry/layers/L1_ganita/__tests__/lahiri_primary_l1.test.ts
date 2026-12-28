@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const { mockQuery } = vi.hoisted(() => ({ mockQuery: vi.fn() }))
 vi.mock('@/lib/db/client', () => ({ query: mockQuery }))
 
+import { getDashaLordCapabilityCapability } from '../get_dasha_lord_capability'
 import { getYogaDoshaCapability } from '../get_yoga_dosha'
 import { getEclipseFlagsCapability } from '../get_eclipse_flags'
 import { getNakshatraCapability } from '../get_nakshatra'
@@ -133,4 +134,37 @@ describe('citation_human (SS N-345): served beside citation_ref on the typed rea
       expect('citation_human' in r!, `${id}: the key is present as null`).toBe(true)
     }
   })
+})
+
+describe('sensitive-degree verification disclosure', () => {
+  it.each([
+    [['two_pass_verified'], 0],
+    [['two_pass_verified', 'single', 'pending_w3_verification'], 2],
+  ] as const)('counts the unverified rows in %j and warns only when needed', async (tiers, unverified) => {
+    const rows = tiers.map((verification_pass_status, i) => ({
+      fact_id: String(i), verification_pass_status,
+      fact_category: i === 0 ? 'sensitive_point_yogi' : 'sensitive_degree_check',
+    }))
+    mockQuery.mockResolvedValueOnce({ rows }).mockResolvedValueOnce({ rows: [{ total: String(rows.length) }] })
+    const result = await getSensitiveDegreesCapability.handler({ chart_id: CHART_ID }, undefined)
+    expect(result.is_error).toBe(false)
+    const content = result.content as Record<string, unknown>
+    expect(content['rows']).toEqual(expect.arrayContaining(rows.map(r => expect.objectContaining(r))))
+    expect(content['unverified_rows_in_page']).toBe(unverified)
+    if (unverified === 0) expect(content['unverified_note']).toBeUndefined()
+    else expect(content['unverified_note']).toContain('2 of 3')
+  })
+})
+
+it('reports an unresolved Rahu house class when valence_pass evidence is absent', async () => {
+  mockQuery.mockImplementation(async (sql: string) => ({
+    rows: String(sql).includes('FROM chart_dashas') ? [{ lord_graha: 'Rahu', verification_pass_status: 'single' }] : [],
+  }))
+  const result = await getDashaLordCapabilityCapability.handler({ chart_id: CHART_ID }, undefined)
+  expect(result.is_error).toBe(false)
+  const content = result.content as Record<string, unknown>
+  expect(content['rows']).toEqual([expect.objectContaining({ lord: 'Rahu', house_class: null })])
+  expect(content['judgment_flags']).toContainEqual(expect.objectContaining({
+    code: 'house_class_unresolved', detail: expect.stringContaining('Rahu'),
+  }))
 })

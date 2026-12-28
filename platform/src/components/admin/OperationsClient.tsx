@@ -11,7 +11,7 @@ const DESCRIPTION: Record<OperationSection, string> = {
   foundation: 'Inspect recorded dependency configuration and current runtime evidence.',
   health: 'Check tool coverage, reported measurements and recorded query activity.',
   assets: 'Review registered asset definitions and the build evidence available for each chart.',
-  programme: 'Browse recorded programme entries and historical elevation detail.',
+  programme: 'Read-only archive of earlier programme changes and their sources.',
   learning: 'Review recorded learning evidence, snapshots and chart follow-ups.',
 }
 const display = (value: EvidenceRow[string]) => value == null ? 'Not reported' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)
@@ -51,8 +51,8 @@ export function OperationsClient({ section }: { section: OperationSection }) {
       <p className="j5-eyebrow">Portal scope · recorded evidence</p>
     </header>
     {section === 'health' && <Link href="/admin/trace">Inspect recorded query sessions and traces</Link>}
-    {section === 'assets' && <Link href="/admin/tracker">Open retained build tracker detail</Link>}
-    {section === 'programme' && <div className="j6-links"><Link href="/admin/nirmana-elevation">Historical elevation detail</Link><Link href="/cockpit">Operational cockpit</Link><Link href="/cockpit/command-center">Command centre</Link></div>}
+    {section === 'assets' && <div className="j6-links"><Link href="/admin/tracker">Build Runs</Link><Link href="/admin/tracker?view=latest">Latest 50 runs</Link></div>}
+    {section === 'programme' && <div className="j6-links"><Link href="/admin/nirmana-elevation">Open Nirmāṇa archive</Link></div>}
     {state.isPending && <p role="status">Loading evidence…</p>}
     {state.isError && <div role="alert" className="j5-panel">Evidence could not be read. <button onClick={() => void state.refetch()}>Try again</button></div>}
     {state.data && !state.isError && <>

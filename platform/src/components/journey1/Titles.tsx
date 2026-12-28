@@ -18,11 +18,14 @@ export const PAGE_NAMES = {
   review: ["Samīkṣā", "Prediction Review"],
   preparation: ["Nirmāṇa", "Chart Preparation"],
   almanac: ["Jātaka Pañcāṅga", "Personal Almanac"],
+  followups: ["Pratikṛti", "Learning & follow-ups"],
   events: ["Jīvana Vṛttānta", "Life Events"],
   periods: ["Daśā & Gocara", "Periods & Transits"],
   reports: ["Jātaka Prativedana", "Reports"],
+  generalPanchang: ["Pañcāṅga", "General Panchang"],
+  systemCockpit: ["Niyantraṇa", "System Cockpit"],
   cockpit: ["Niyantraṇa", "Cockpit"],
-  consumption: ["Upayoga", "Consumption"],
+  consumption: ["Upayoga", "Usage & costs"],
   atlas: ["Jñānakośa", "Atlas"],
   account: ["Ātmaparicaya", "My Account"],
   profile: ["Vyakti Vivaraṇa", "Profile"],
@@ -31,7 +34,7 @@ export const PAGE_NAMES = {
   aiCockpit: ["Niyantraṇa Kakṣa", "AI Cockpit"],
   aiConsole: ["Saṃyojana", "AI Console"],
   personas: ["Saṃvāda Śailī", "AI Personas"],
-  myObservatory: ["Sva Nirīkṣaṇa", "My Observatory"],
+  myObservatory: ["Upayoga", "Usage & costs"],
   admin: ["Praśāsana", "Administration"],
   operations: ["Praśāsana", "Operations"],
   accessRequests: ["Anumati", "Access Requests"],
@@ -46,7 +49,7 @@ export const PAGE_NAMES = {
   mcpHealth: ["Sevā Sthiti", "MCP Health"],
   queryTrace: ["Praśna Anukrama", "Query Trace"],
   assetRegister: ["Sampadā Sūcī", "Asset Register"],
-  programmeRecord: ["Kāryakrama Vṛttānta", "Programme Record"],
+  programmeRecord: ["Kāryakrama Vṛttānta", "Programme history"],
   learningReview: ["Anuśīlana", "Learning Review"],
 } as const;
 export type PageName = keyof typeof PAGE_NAMES;
@@ -79,7 +82,7 @@ export function TitleToggle() {
   return (
     <button
       type="button"
-      className="j1-icon"
+      className="j1-icon j1-title-switch"
       aria-label={label}
       title={label}
       onClick={() => {
@@ -93,7 +96,8 @@ export function TitleToggle() {
         window.dispatchEvent(new Event("madhav:titles"));
       }}
     >
-      <Languages size={20} aria-hidden="true" />
+      <Languages size={18} aria-hidden="true" />
+      <span>Titles</span>
     </button>
   );
 }

@@ -179,7 +179,7 @@ describe('POST /api/admin/internal/nirmana-elevation-monitor', () => {
       ok: true, observation_id: 'a8c01784-865f-4880-b91b-0988ab7f31de',
       status: 'baseline_missing', source_state: 'available', freshness_state: 'fresh',
       freshness_deadline_at: freshnessDeadlineAt, runtime_liveness: 'quiet', release_state: 'in_sync',
-      excluded_staged_candidates: [],
+      excluded_staged_candidates: [], source_error_code: null, affected_asset_ids: [],
     })
 
     const clientStatements = clientQueryMock.mock.calls.map(([sql]) => String(sql))
@@ -304,7 +304,14 @@ describe('POST /api/admin/internal/nirmana-elevation-monitor', () => {
     successfulSources({ registryRows: [registryRow(), stagedRow('ka_gochara_v4_41_candidate'), stagedRow('ka_gochara_v5', { depends_on: V5_DEPS, has_non_test_runtime_evidence: true })] })
     const { POST } = await import('../route')
     const body = await (await POST(request({ Authorization: `Bearer ${schedulerOidcToken}` }))).json()
-    expect(body.status).toBe('source_unavailable')                                                               // the baseline threw …
+    expect(body.status).toBe('source_unavailable')
+    expect(body.source_error_code).toBe('NIRMANA_UNRESOLVED_OBLIGATION')
+    expect(body.affected_asset_ids).toEqual(['ka_gochara_v5'])
+    const params = insertQueryMock.mock.calls[0][1]
+    expect(params[1]).toEqual(['ka_gochara_v5'])
+    expect(params[2]).toBeNull()
+    expect(params[3]).toBeNull()
+    expect(params[19]).toBe('NIRMANA_UNRESOLVED_OBLIGATION')
     expect(body.excluded_staged_candidates).toEqual([{ asset_id: 'ka_gochara_v4_41_candidate', reason: 'staged inert candidate', decision: 'PRAVAHA-2996 (migration 1243)' }])   // … and the exclusion is still shown
     const logged = info.mock.calls.filter(([message]) => String(message).includes('staged candidate excluded'))
     expect(logged.map(([, detail]) => (detail as { asset_id: string }).asset_id)).toEqual(['ka_gochara_v4_41_candidate'])

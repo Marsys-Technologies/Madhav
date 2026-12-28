@@ -9,7 +9,7 @@
  *   1. Composes without a flat top-K wall — total atomic rows served ≤ budget, while the
  *      disclosed universe spans tens of thousands (career alone = 12,364).
  *   2. Every derivation-ledger signal_id RESOLVES in bodha_msr_signals (§N.5).
- *   3. Degrades honestly on the native chart's contradictions=0 (LCA-6/WP-2.2) — discloses.
+ *   3. Reports the live contradiction count and discloses empty evidence.
  *
  * Run with (DATABASE_URL from platform/.env.local — the live Cloud SQL proxy creds):
  *   export DATABASE_URL="$(grep -E '^DATABASE_URL=' platform/.env.local | sed 's/^DATABASE_URL=//;s/^\"//;s/\"$//')"
@@ -17,6 +17,9 @@
  */
 import { describe, it, expect, beforeAll } from 'vitest'
 
+// Diagnostic reruns can distinguish a slow hosted read from a wrong answer.
+// The release suite retains its normal deadline. Report overruns separately.
+const readDeadline = process.env.MADHAV_PROFILE_SLOW_READS === 'true' ? 180_000 : 60_000
 const INTEGRATION = process.env.INTEGRATION === 'true'
 const D = INTEGRATION ? describe : describe.skip
 
@@ -27,7 +30,7 @@ D('WP-1.4 large-N instrument — live composition on the native chart', () => {
   // Registers all capabilities (incl. the synthesis instrument) as a side-effect.
   beforeAll(async () => {
     await import('../registry/catalog')
-  })
+  }, 60_000)
 
   it('marriage universe: budget-bounded, ledger resolves, honest degradation', async () => {
     const { composeLargeN } = await import('./instrument')
@@ -62,8 +65,20 @@ D('WP-1.4 large-N instrument — live composition on the native chart', () => {
     const unresolved = allSignalIds.filter(id => !resolved.has(id))
     expect(unresolved).toEqual([]) // every id resolves — halt-worthy otherwise (§N.5)
 
-    // (3) HONEST DEGRADATION — native chart contradictions=0 disclosed, not fabricated.
-    expect(answer.disclosures.some(d => /contradiction/i.test(d))).toBe(true)
+    // Recheck against the same served generation. A rebuilt chart can now
+    // have contradiction pairs where the original fixture had none.
+    const { resolveChartServedGeneration } = await import('../registry/generation/served_generation')
+    const generation = await resolveChartServedGeneration(NATIVE, null)
+    expect(generation.served_build_ids.length).toBeGreaterThan(0)
+    const proof = await query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM bodha_contradictions
+        WHERE chart_id = $1 AND ayanamsha_id = $2 AND build_id = ANY($3::uuid[])`,
+      [NATIVE, LAHIRI, generation.served_build_ids],
+    )
+    const n = proof.rows[0].n
+    expect(answer.plan.find(p => p.stage === 'tension')?.note).toContain(`stage: ${n} tension`)
+    expect(answer.disclosures.some(d => /contradiction/i.test(d))).toBe(n === 0)
+    if (n) expect(answer.narrative.find(s => s.heading.startsWith('Tension'))?.body).toContain(`${n} contradiction`)
 
     // Plan consulted pre-aggregated surfaces before the atomic drill.
     const stages = answer.plan.map(p => p.stage)
@@ -71,7 +86,7 @@ D('WP-1.4 large-N instrument — live composition on the native chart', () => {
 
     console.log('[WP-1.4 marriage] served=%d universe=%d families=%d ledger_sigs=%d disclosures=%d',
       served, universe, answer.families.length, allSignalIds.length, answer.disclosures.length)
-  }, 60_000)
+  }, readDeadline)
 
   it('moksha universe: composes spirituality primary with resolvable ledger', async () => {
     const { composeLargeN } = await import('./instrument')
@@ -100,7 +115,7 @@ D('WP-1.4 large-N instrument — live composition on the native chart', () => {
 
     console.log('[WP-1.4 moksha] served=%d families=%d ledger_sigs=%d',
       served, answer.families.length, allSignalIds.length)
-  }, 60_000)
+  }, readDeadline)
 
   it('capability wrapper: served envelope carries coverage + honest pagination', async () => {
     const { getCapability } = await import('../registry/catalog')
@@ -118,5 +133,5 @@ D('WP-1.4 large-N instrument — live composition on the native chart', () => {
     expect(Number(coverage!['total'])).toBeGreaterThanOrEqual(Number(coverage!['served']))
     const pag = env['pagination'] as Record<string, unknown>
     expect(typeof pag['more_available']).toBe('boolean')
-  }, 60_000)
+  }, readDeadline)
 })

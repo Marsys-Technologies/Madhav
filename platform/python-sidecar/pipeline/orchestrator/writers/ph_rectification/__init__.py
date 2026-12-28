@@ -1,20 +1,5 @@
-"""
-ph_rectification — Birth-time rectification (L4 Phala remediation R4).
-
-FROZEN orchestrator contract: @register, run(ctx) -> WriterResult.
-NEVER commits, rolls back, or closes ctx.db_conn (orchestrator owns the txn).
-NEVER writes outside phala_rectification + phala_rectification_best.
-NEVER mutates the charts table — D43 NO-AUTO-OVERRIDE hard gate. The canonical
-chart 482012f1 is never auto-revised; the best candidate is only STAGED for
-native review (auto_action = 'stage_for_review').
-
-Reads:  birth params from ctx.config['birth_params'] (orchestrator pre-fetches
-        from public.charts via fetch_birth_params(); PyJHora computes the scan).
-Writes: phala_rectification        (delete-then-insert per chart_id; 37*5 = 185 rows)
-        phala_rectification_best    (delete-then-insert per chart_id; 1 row)
-
-Scoring is delegated to services.ph_rectification.engine (DB-free, unit-tested).
-PyJHora supplies the per-candidate ascendant via _ascendant_fn().
+"""D43 NO-AUTO-OVERRIDE. Write 185 structural rows and one unresolved summary.
+Birth parameters belong to the requested chart. No event lookup or rating.
 """
 from __future__ import annotations
 
@@ -24,13 +9,8 @@ from datetime import datetime, timezone
 
 from pipeline.orchestrator.birth_params import resolve_birth_params
 from pipeline.orchestrator.writers import WriterBase, WriterResult, register
-from services.mimamsa.lel_calibration import (
-    CALIBRATED_MIN_EVENTS,
-    judgment_flags,
-    rectification_basis,
-)
+from services.mimamsa.lel_calibration import judgment_flags
 from services.ph_rectification.engine import (
-    AYANAMSHAS,
     AUTO_ACTION,
     TrainingEvent,
     run_rectification,
@@ -47,58 +27,20 @@ _SIGN_INDEX = {
 
 
 def _apply_discrimination_gate(flags: dict, win_margin) -> dict:
-    """F3 (L4_W1_ANALYSIS_BATCH_D.md §ph_rectification): `judgment_flags()` (shared
-    with L5 via services.mimamsa.lel_calibration -- its own docstring forbids
-    reshaping it without a coordinated migration + serve-layer change) computes
-    `load_bearing` as a pure function of event_count alone, before `best` (and
-    therefore `win_margin`) exists. That makes `load_bearing: true` reachable on a
-    fit that discriminates between ZERO candidates -- measured live: win_margin=0
-    on all 95 scored rows, calibration_state=calibrated, load_bearing=true.
-
-    `load_bearing` claims the empirical calibration is trustworthy enough to lean
-    on; a zero win_margin means every offset scored identically, so there is
-    nothing here TO lean on regardless of how many training events fed the count.
-    Availability (event_count) and discrimination (win_margin) are independent
-    properties -- this gates on the second without touching the shared function's
-    persisted-contract keys, entirely at this writer's own call site.
-
-    Mirrors the serving layer's own near-zero-win_margin corroborating signal
-    (query_phala_calibration.ts's `winMarginNonDiscriminating`), which already
-    flags this case at read time but cannot retroactively correct the persisted
-    `load_bearing` a caller reading judgment_flags directly (bypassing that
-    endpoint) would still see as true.
-    """
-    if flags.get("load_bearing") and (win_margin is None or win_margin == 0):
-        flags = dict(flags)
-        flags["load_bearing"] = False
-        flags["load_bearing_note"] = (
-            "load_bearing forced false: win_margin="
-            f"{win_margin!r} -- the fit does not discriminate between candidates, "
-            "so calibration_state=calibrated (sufficient event COUNT) does not mean "
-            "the empirical fit is trustworthy enough to lean on (§N.8)."
-        )
+    """The sign-only method cannot discriminate offsets, regardless of margin."""
+    flags = {**flags, "load_bearing": False}
+    flags["load_bearing_note"] = (
+        f"Sign stability only. A win_margin of {win_margin!r} cannot establish a birth time."
+    )
     return flags
 
 
-def _load_calibration_min_events(conn) -> int:
-    """Read the calibrated-state threshold from brahma_formula_constants; fall back
-    to CALIBRATED_MIN_EVENTS. Mirrors the mi_pramana constant-read pattern — a
-    missing table/row/column yields the module default, never a hard failure.
-    Runs on the orchestrator's connection (never commits)."""
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT value_jsonb FROM brahma_formula_constants "
-                "WHERE constant_id = 'mimamsa_calibration_min_events'"
-            )
-            row = cur.fetchone()
-        if row:
-            val = row[0] if not isinstance(row, dict) else row.get("value_jsonb")
-            if val and val.get("n_min") is not None:
-                return int(val["n_min"])
-    except Exception:
-        pass
-    return CALIBRATED_MIN_EVENTS
+# Legacy chart-scoped diagnostic loaders, never inputs to the writer.
+def _lord(value):
+    from brahmagyan.graha_vocabulary import to_title
+    # Older three-letter rows used MOO alongside the registered MON.
+    code = str(value).upper()
+    return to_title("MOON" if code == "MOO" else code)
 
 
 def _dasha_lord_on_date(conn, chart_id: str, ev_date, level_n: int):
@@ -123,22 +65,10 @@ def _dasha_lord_on_date(conn, chart_id: str, ev_date, level_n: int):
 
 
 def _load_chart_training_events(conn, chart_id: str) -> list[TrainingEvent]:
-    """Build rectification training events from THIS chart's OWN life history +
-    OWN chart_dashas — availability-driven (BA-P4 R2.2 / W2.2).
-
-    Since migration 423 `life_events` is chart-scoped (`chart_id` NOT NULL), so
-    every chart reads ONLY its own events, through brahmagyan.phala.life_events_scope
-    (the chart-scoped view or `WHERE chart_id = %s`, plus a foreign-row guard; SS N-105).
-    There is no chart-identity branch: a chart with recorded events is scored against
-    them (LEL-fit); a chart with none yields [] — a clean, honest, lagna-stability-
-    only rectification. A chart NEVER trains on another chart's history (the
-    chart-scope filter IS the JL-017 contamination firewall). The engine still
-    re-applies its own leakage firewall (pre-2020, exact/month-exact).
-
-    Pre-migration-423 schema (no `chart_id` column) or a missing table yields []
-    rather than crashing; a privilege error propagates (an unreadable log is not an
-    empty log). Events whose per-chart mahadasha lord can't be
-    determined from this chart's chart_dashas are skipped (never fabricated)."""
+    """Diagnostic only. The scoped view cannot establish precision or known-by.
+    Mark precision unknown so these rows cannot pass the legacy firewall.
+    Schema gaps return an empty list. Access failures propagate.
+    """
     import psycopg
     from services.phala.life_events_scope import fetch_chart_life_events
     # (imported here, not at module top: the asset declarations pin line numbers of this file)
@@ -171,9 +101,9 @@ def _load_chart_training_events(conn, chart_id: str) -> list[TrainingEvent]:
             event_id=str(row.get("event_id") or f"EVT.{d.isoformat()}"),
             date=datetime(d.year, d.month, d.day, tzinfo=timezone.utc),
             domain=str(row.get("domain") or row.get("category") or "unknown"),
-            maha_dasha_lord=str(md_lord).capitalize(),
-            date_confidence="month-exact",
-            antar_dasha_lord=(str(ad_lord).capitalize() if ad_lord else None),
+            maha_dasha_lord=_lord(md_lord),
+            date_confidence="unknown",
+            antar_dasha_lord=(_lord(ad_lord) if ad_lord else None),
         ))
     return events
 
@@ -198,7 +128,7 @@ def _load_chart_natal_sign_index(conn, chart_id: str) -> dict[str, int]:
         subj = row.get("fact_subject")
         sign_i = _SIGN_INDEX.get(row.get("fact_value_text"))
         if subj and sign_i is not None:
-            idx[str(subj).capitalize()] = sign_i
+            idx[_lord(subj)] = sign_i
     return idx
 
 
@@ -247,7 +177,7 @@ def _build_ascendant_fn(local_birth_dt: datetime, lat: float, lon: float, tz_off
 class PhRectificationWriter(WriterBase):
     """Builds phala_rectification + phala_rectification_best.
 
-    D43: best candidate is STAGED only (auto_action='stage_for_review').
+    D43: unresolved summary only (auto_action='stage_for_review').
     The writer never executes UPDATE/DELETE against the charts table.
     """
     asset_id = "ph_rectification"
@@ -256,23 +186,17 @@ class PhRectificationWriter(WriterBase):
         conn = ctx.db_conn  # NEVER commit or close — orchestrator owns the txn
         chart_id = ctx.config["chart_id"]
 
-        # JL-017 (CONTAMINATION-CLASS) — now AVAILABILITY-DRIVEN (BA-P4 R2.2/W2.2):
-        # rectification is a per-chart asset every chart gets, and each chart is
-        # scored ONLY against ITS OWN life events. Since migration 423
-        # life_events is chart-scoped, so there is no native-identity branch and
-        # the engine's embedded native corpus is NEVER used: every chart (native
-        # included) sources its training events + natal sign index from ITS OWN
-        # rows, passed EXPLICITLY. A chart with no recorded events yields an
-        # empty training set -> a clean lagna-stability-only rectification
-        # (185 candidates, structural_no_lel), not another chart's history and
-        # not a hard failure.
         birth_params = resolve_birth_params(chart_id, ctx.config.get("birth_params"))
 
         # Derive LOCAL birth datetime and UTC birth datetime from birth_params.
         # birth_params['datetime_iso'] is the LOCAL birth datetime (naive ISO string).
         # birth_params['tz_offset_hours'] is the UTC offset in fractional hours.
         local_birth_dt = datetime.fromisoformat(birth_params["datetime_iso"])
+        if local_birth_dt.tzinfo is not None or local_birth_dt.microsecond:
+            raise ValueError("Expected local whole seconds plus a separate offset")
         tz_offset_hours = float(birth_params["tz_offset_hours"])
+        if not -14 <= tz_offset_hours <= 14:
+            raise ValueError("Unsupported UTC offset")
         lat = float(birth_params["latitude_deg"])
         lon = float(birth_params["longitude_deg"])
 
@@ -285,50 +209,25 @@ class PhRectificationWriter(WriterBase):
         # Delete-then-insert idempotency (L1+ standard, §N.3). Children first.
         with conn.cursor() as cur:
             cur.execute(
-                "DELETE FROM phala_rectification_best WHERE chart_id = %s", (chart_id,)
+                "DELETE FROM phala_rectification_best WHERE chart_id = public.phala_review_ready(%s)", (chart_id,)
             )
             cur.execute(
                 "DELETE FROM phala_rectification WHERE chart_id = %s", (chart_id,)
             )
 
-        # Per-chart corpus — availability-driven for EVERY chart (no identity
-        # branch; the engine's embedded native corpus is never used).
-        training_events = _load_chart_training_events(conn, chart_id)
-        natal_sign_index = _load_chart_natal_sign_index(conn, chart_id)
-        basis = rectification_basis(len(training_events))  # lel_fit | structural_no_lel
-        # Availability-driven calibration judgment (BA-LEL R2.2 Step 4/5). Persisted
-        # to phala_rectification_best.judgment_flags and served via query_rectification.
-        # n_min is registry-tunable (brahma_formula_constants); falls back to
-        # CALIBRATED_MIN_EVENTS when the constant is absent.
-        n_min = _load_calibration_min_events(conn)
-        flags = judgment_flags(len(training_events), n_min=n_min)
-        logger.info(
-            "ph_rectification: chart %s sourced %d own training events -> basis=%s "
-            "calibration_state=%s (structural_no_lel = clean lagna-stability-only "
-            "rectification)",
-            chart_id, len(training_events), basis, flags["calibration_state"],
-        )
+        flags = _apply_discrimination_gate(judgment_flags(0), None)
+        flags.update(status="not_estimated", lel_event_count=None,
+                     rectification_basis="sign_stability_only", events_examined=False)
 
         ascendant_fn = _build_ascendant_fn(local_birth_dt, lat, lon, tz_offset_hours)
         candidates = run_rectification(
             ascendant_fn,
             recorded_birth_utc=utc_birth_dt,
-            training_events=training_events,
-            dasha_lord_natal_sign_index=natal_sign_index,
+            training_events=[],
+            dasha_lord_natal_sign_index={},
         )
-        best = select_best(candidates, training_events=training_events)
-        logger.info(
-            "ph_rectification: scored %d candidate rows; best offset=%s label=%s",
-            len(candidates),
-            best.offset_minutes,
-            best.confidence_label,
-        )
-        # F3: load_bearing was computed before win_margin existed (see
-        # _apply_discrimination_gate docstring) -- gate it now that it does.
-        flags = _apply_discrimination_gate(flags, best.win_margin)
-
+        best = select_best(candidates, training_events=[])
         rows_inserted = 0
-        id_by_offset_ayan: dict[tuple[int, str], str] = {}
         with conn.cursor() as cur:
             for c in candidates:
                 cur.execute(
@@ -344,7 +243,6 @@ class PhRectificationWriter(WriterBase):
                         %s, %s, %s,
                         %s
                     )
-                    RETURNING id
                     """,
                     (
                         chart_id, c.candidate_birth_utc, c.offset_minutes, c.ayanamsha_id,
@@ -353,16 +251,8 @@ class PhRectificationWriter(WriterBase):
                         c.lagna_stable,
                     ),
                 )
-                new_id = cur.fetchone()["id"]
-                id_by_offset_ayan[(c.offset_minutes, c.ayanamsha_id)] = new_id
                 rows_inserted += 1
 
-            # Best row — D43: auto_action is ALWAYS 'stage_for_review'.
-            best_candidate_id = None
-            if best.best_candidate is not None:
-                best_candidate_id = id_by_offset_ayan.get(
-                    (best.best_candidate.offset_minutes, best.best_candidate.ayanamsha_id)
-                )
             cur.execute(
                 """
                 INSERT INTO phala_rectification_best (
@@ -380,16 +270,13 @@ class PhRectificationWriter(WriterBase):
                 )
                 """,
                 (
-                    chart_id, best_candidate_id, best.candidate_birth_utc, best.offset_minutes,
+                    chart_id, None, best.candidate_birth_utc, best.offset_minutes,
                     best.best_lagna_sign, best.best_lagna_longitude, best.best_lel_fit_score,
                     best.confidence_low, best.confidence_high, best.confidence_label,
                     best.win_margin,
                     json.dumps(best.competing_candidates),
                     best.lel_training_events, best.lel_training_matched,
-                    # Persist the availability-driven basis alongside the engine's
-                    # firewall note (kept for back-compat), and the full calibration
-                    # judgment_flags in the dedicated jsonb column (migration 424).
-                    f"[basis={basis}] {best.leakage_firewall_note}",
+                    f"[basis={flags['rectification_basis']}] {best.leakage_firewall_note}",
                     json.dumps(flags), AUTO_ACTION,
                 ),
             )

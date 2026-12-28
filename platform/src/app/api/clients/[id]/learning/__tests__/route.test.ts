@@ -71,6 +71,7 @@ function setupMocks(opts: { role: 'guest' | 'super_admin'; isOwner: boolean; has
     if (sql.includes('FROM chart_grants WHERE chart_id=$1')) {
       return Promise.resolve({ rows: hasGrant ? [{ permission: 'view' }] : [] })
     }
+    if (sql.includes('WITH eligible AS')) return Promise.resolve({ rows: [{ prediction_id: 'p1' }] })
     if (sql.includes('UPDATE mimamsa_calibration_snapshot') && sql.includes("publication_status = 'live'")) {
       // Default: the snapshot is current (not chart-context-stale), so approval succeeds.
       return Promise.resolve({ rows: [{ snapshot_id: 's1' }] })
@@ -98,6 +99,7 @@ beforeEach(() => {
 
 describe('POST /api/clients/[id]/learning — write-gated mutating actions (V3-E-011 finding 2)', () => {
   const MUTATING_ACTIONS: Array<{ action: string; body: object }> = [
+    { action: 'answer_followup', body: { action: 'answer_followup', prediction_id: 'p1', outcome: 'happened' } },
     { action: 'adjudicate', body: { action: 'adjudicate', prediction_id: 'p1', outcome: 'happened' } },
     { action: 'lel_entry', body: { action: 'lel_entry', event_id: 'e1', category: 'career', magnitude: 'major', date: '2026-01-01' } },
     { action: 'schedule_followup', body: { action: 'schedule_followup', prediction_id: 'p1', domain: 'career', fructification_date: '2026-06-01', follow_up_prompt: 'How did it go?' } },
@@ -154,7 +156,8 @@ describe('POST /api/clients/[id]/learning — write-gated mutating actions (V3-E
       if (sql.includes('LEFT JOIN chart_grants g')) return Promise.resolve({ rows: [{ id: CHART_ID }] })
       if (sql.includes('FROM profiles')) return Promise.resolve({ rows: [{ role: 'guest' }] })
       if (sql.includes('SELECT owner_id FROM charts WHERE id=$1')) return Promise.resolve({ rows: [{ owner_id: OWNER_UID }] })
-      if (sql.includes('UPDATE mimamsa_calibration_snapshot') && sql.includes("publication_status = 'live'")) {
+      if (sql.includes('WITH eligible AS')) return Promise.resolve({ rows: [{ prediction_id: 'p1' }] })
+    if (sql.includes('UPDATE mimamsa_calibration_snapshot') && sql.includes("publication_status = 'live'")) {
         // The guarded UPDATE finds no matching, non-stale row.
         return Promise.resolve({ rows: [] })
       }

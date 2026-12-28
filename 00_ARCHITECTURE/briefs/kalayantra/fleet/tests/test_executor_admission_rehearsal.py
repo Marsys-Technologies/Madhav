@@ -158,7 +158,10 @@ def assert_flagged(row, status="VALIDATOR_ADMITS"):
 
 
 # ---- S1 isolation ---------------------------------------------------------------------------------------------------------------------------------------------------------------
-def test_s1_the_sandbox_is_refused_where_it_could_touch_live_state(fx, tmp_path):
+def test_s1_the_sandbox_is_refused_where_it_could_touch_live_state(fx, tmp_path, monkeypatch):
+    # A real operator may already have this directory. Exercise refusal
+    # against an absent target under an isolated stand-in for the live root.
+    monkeypatch.setattr(ar, "LIVE_KY_ROOT", tmp_path / "live-root")
     for bad in (ar.LIVE_KY_ROOT / "run" / "ops" / "rehearsal-sandbox", REPO / "rehearsal-sandbox", fx.repo / "inside"):
         with pytest.raises(ar.Refused):
             ar.Rehearsal(bad, fx.repo, fx.main, python=sys.executable)

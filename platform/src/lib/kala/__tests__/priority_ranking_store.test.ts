@@ -232,3 +232,36 @@ describe('registered ranking descriptor delegates its ranking read', () => {
     })
   })
 })
+
+describe('legacy ranking link coverage', () => {
+  it('distinguishes broken signal links from an empty period without altering the window comparison', async () => {
+    rows = [{ signal_id: null, dated_activations: '1055', linked_activations: '0' }]
+    const result = await handler(request)
+    expect(result.is_error).toBe(false)
+    expect(result.content.ordered_windows).toEqual(['window-a', 'window-b'])
+    expect(result.content.ranked_signals).toEqual([])
+    expect(result.content.signal_id_refs).toEqual([])
+    expect(result.content.signal_link_coverage).toEqual({
+      scope: 'date_range_before_domain_filter', dated: 1055, linked: 0, unlinked: 1055,
+    })
+    expect(result.content.signal_ranking_gap).toMatch(/1055/)
+    expect(result.content.excluded_internal_marker_count).toBe(0)
+  })
+  it('reports partial coverage separately from marker exclusion and domain filtering', async () => {
+    rows = [{ ...served, dated_activations: '4', linked_activations: '2' }]
+    const result = await handler({ ...request, domain: 'career' })
+    expect(result.content.signal_link_coverage).toMatchObject({ dated: 4, linked: 2, unlinked: 2 })
+    expect(result.content.signal_ranking_gap).toMatch(/2/)
+    expect(result.content.signal_count).toBe(1)
+    const [row] = result.content.ranked_signals as Record<string, unknown>[]
+    expect(row).not.toHaveProperty('dated_activations')
+    expect(row).not.toHaveProperty('linked_activations')
+  })
+  it.each([0, 4])('does not assert missing links for %i dated activations with no domain hits', async n => {
+    rows = [{ signal_id: null, dated_activations: String(n), linked_activations: String(n) }]
+    const result = await handler({ ...request, domain: 'career' })
+    expect(result.content.signal_link_coverage).toMatchObject({ dated: n, linked: n, unlinked: 0 })
+    expect(result.content.signal_ranking_gap).toBeUndefined()
+    expect(result.content.signal_count).toBe(0)
+  })
+})

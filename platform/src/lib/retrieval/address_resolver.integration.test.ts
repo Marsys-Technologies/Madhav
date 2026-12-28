@@ -54,11 +54,17 @@ maybeDescribe('address_resolver — live DB, native chart (482012f1)', () => {
     expect(new Set(o.grahas)).toEqual(new Set(['Sun', 'Mercury']))
   })
 
-  it('graha(Venus, D9) = Libra, house 4', async () => {
+  it('graha(Venus, D9) occupies Virgo, house 3 and rules Libra and Taurus', async () => {
     const result = await resolveAddress(NATIVE_CHART_ID, { type: 'graha', graha: 'Venus', varga: 'D9' }, { ayanamsha_id: AYANAMSHA })
     const g = result.entities[0] as ResolvedGraha
-    expect(g.sign).toBe('Libra')
-    expect(g.house).toBe(4)
+    // ga_vargas also writes whole_sign rows for the two houses Venus rules.
+    expect(g.sign).toBe('Virgo')
+    expect(g.house).toBe(3)
+    for (const house of [3, 4, 11] as const) {
+      const occupants = await resolveAddress(NATIVE_CHART_ID, { type: 'occupants_of', varga: 'D9', house }, { ayanamsha_id: AYANAMSHA })
+      const grahas = (occupants.entities[0] as ResolvedOccupants).grahas
+      expect(grahas.filter(name => name === 'Venus')).toHaveLength(house === 3 ? 1 : 0)
+    }
   })
 })
 

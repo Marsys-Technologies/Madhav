@@ -305,6 +305,9 @@ export function projectCampaignStages(input: {
     const toIndex = stageIndex(transition.to)
     const requiresProjectedEvidence = transition.from === 'F0_FOUNDATION'
       || LAYER_IDS.includes(transition.from as NirmanaLayerId)
+    // A missing layer denominator prevents evaluation. The snapshot reports that
+    // prerequisite once and keeps downstream stages blocked until it can be checked.
+    if (input.layers.some((layer) => layer.layer_id === transition.from && layer.assets_total === null)) continue
     if (transition.from !== null && toIndex === fromIndex + 1 && requiresProjectedEvidence && !completedAt.has(transition.from)) {
       contradictions.push(`Contradictory stage transition ${transition.from} -> ${transition.to}: ${transition.from} completion evidence is incomplete.`)
     }

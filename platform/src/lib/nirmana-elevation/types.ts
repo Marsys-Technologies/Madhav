@@ -276,6 +276,8 @@ const V2SourceSchema = z.object({
   age_seconds: z.number().int().nonnegative().nullable(),
   error_code: z.enum([
     'NIRMANA_SOURCE_UNAVAILABLE',
+    'NIRMANA_UNRESOLVED_OBLIGATION',
+    'NIRMANA_CANDIDATE_INVALID',
     'NIRMANA_RELEASE_SOURCE_UNAVAILABLE',
     'NIRMANA_RELEASE_PROVENANCE_UNAVAILABLE',
   ]).nullable(),

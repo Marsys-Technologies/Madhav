@@ -59,16 +59,17 @@ function ContainerHeader({
       onClick={onSelect}
       data-testid={testid}
       data-stage-has-data={hasData}
+      aria-pressed={selected}
       className={`w-full text-left rounded border p-3 transition-colors ${
         selected
           ? 'border-[var(--brand-gold)] bg-[rgba(212,175,55,0.10)]'
           : 'border-[rgba(212,175,55,0.12)] bg-[oklch(0.11_0.010_70)] hover:bg-[rgba(212,175,55,0.04)]'
-      } ${hasData ? '' : 'opacity-60'}`}
+      } ${hasData ? '' : 'border-dashed'}`}
     >
       <div className="text-[11px] font-semibold uppercase tracking-wider text-[#fce29a]">
         {title}
       </div>
-      {children && <div className="mt-1 text-[11px] text-muted-foreground">{children}</div>}
+      {children && <div className="mt-1 text-sm text-[var(--folio-muted)]">{children}</div>}
     </button>
   )
 }
@@ -289,7 +290,7 @@ export function LifecycleGraph({
             Checkpoints
           </span>
           <span
-            className="ml-2 text-[10px] text-muted-foreground"
+            className="ml-2 text-xs text-[var(--folio-muted)]"
             data-testid="checkpoints-summary"
           >
             · {checkpointRan} of {CHECKPOINTS.length} ran

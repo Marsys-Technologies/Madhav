@@ -3,9 +3,8 @@
 Direct runner for ka_sangam against prod DB (Cloud SQL Auth Proxy at 127.0.0.1:5433).
 Bypasses the full orchestrator UI to run the writer standalone.
 
-Pre-deletes phala_anchors rows referencing kala_convergence to avoid FK cascade
-UniqueViolation on the natural-key index (phala_anchors_natural_key) that fires
-when kala_convergence rows are deleted and convergence_id is SET NULL.
+The writer checks for dependent rows before replacing any windows. Do not
+clear anchors here. The caller rolls back the transaction on refusal.
 
 Usage:
     python run_ka_sangam_prod.py [--dry-run]
@@ -62,26 +61,11 @@ def main():
                 "[GUC smoke-log] idle_in_txn=%s statement_timeout=%s lock_timeout=%s",
                 idle_in_txn, stmt_timeout, lock_timeout,
             )
-        if not args.dry_run:
-            conn.commit()
-
-            # Pre-delete phala_anchors rows that reference kala_convergence to avoid
-            # FK cascade + unique-index conflict when kala_convergence rows are deleted.
-            with conn.cursor() as cur:
-                cur.execute(
-                    "DELETE FROM phala_anchors WHERE chart_id = %s AND anchor_source = %s",
-                    (CHART_ID, "convergence"),
-                )
-                logger.info("Pre-deleted %d phala_anchors rows (anchor_source=convergence)", cur.rowcount)
-            conn.commit()
-
         # ka_sangam is a @records_swiss_backend writer: it needs the chart's birth window to check the
         # Swiss corpus range before it runs (WindowUncheckedError otherwise). Build birth_params the way
         # the orchestrator does (pipeline/orchestrator/asset_runner.py): fetch_birth_params from public.charts.
         from pipeline.orchestrator.birth_params import fetch_birth_params
         birth_params = fetch_birth_params(conn, CHART_ID)
-        if not args.dry_run:
-            conn.commit()
 
         ctx = ContextSpec(
             asset_id="ka_sangam",

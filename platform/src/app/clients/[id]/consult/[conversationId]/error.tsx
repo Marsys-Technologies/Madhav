@@ -1,18 +1,10 @@
 'use client'
 
-import { useEffect } from 'react'
 import { SharedConsumeError } from '@/components/consume/SharedConsumeError'
 
-export default function ConversationError({
-  error,
-  reset,
-}: {
+export default function ConversationError({ error, unstable_retry }: {
   error: Error & { digest?: string }
-  reset: () => void
+  unstable_retry: () => void
 }) {
-  useEffect(() => {
-    console.error('[consult/conversation] route error:', error)
-  }, [error])
-
-  return <SharedConsumeError title="This conversation hit a snag" error={error} reset={reset} />
+  return <SharedConsumeError title="Conversation unavailable" error={error} reset={unstable_retry} />
 }

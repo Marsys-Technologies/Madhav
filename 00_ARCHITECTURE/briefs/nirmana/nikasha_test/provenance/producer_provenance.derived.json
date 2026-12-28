@@ -2934,7 +2934,7 @@
         {
           "asset_id": "ph_rectification",
           "table": "phala_rectification",
-          "source_ref": "platform/src/lib/retrieval/registry/layers/L4_phala/query_phala_calibration.ts:600-652",
+          "source_ref": "platform/src/lib/retrieval/registry/layers/L4_phala/query_phala_calibration.ts:612-626",
           "disposition": "derived_from_source_query",
           "via_helper": null,
           "shared": false

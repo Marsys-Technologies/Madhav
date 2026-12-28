@@ -30,7 +30,7 @@ it.each(['running', 'paused'])('keeps %s run controls available during a status 
   const requests = vi.fn()
   vi.stubGlobal('fetch', requests)
   vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
-  const { rerender } = render(<CockpitShell chartId="fictional-chart" variant="preparation" />)
+  const { rerender } = render(<CockpitShell chartId="fictional-chart" variant="preparation" canControlRun />)
   expect(screen.getByRole('alert').textContent).toContain('unavailable')
   expect(screen.getByRole('button', { name: state === 'paused' ? /Resume/ : /Pause/ }).hasAttribute('disabled')).toBe(false)
   const user = userEvent.setup()
@@ -39,6 +39,6 @@ it.each(['running', 'paused'])('keeps %s run controls available during a status 
   await user.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(requests).not.toHaveBeenCalled()
   fixture.run = null
-  rerender(<CockpitShell chartId="fictional-chart" variant="preparation" />)
+  rerender(<CockpitShell chartId="fictional-chart" variant="preparation" canControlRun />)
   expect(screen.queryByRole('button', { name: /Pause|Resume|Stop|Build|Rebuild/ })).toBeNull()
 })

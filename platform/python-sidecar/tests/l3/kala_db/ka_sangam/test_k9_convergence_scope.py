@@ -489,7 +489,7 @@ def test_w1_candidate_build_leaves_served_rows_and_their_children_byte_identical
     if not reverted:
         return oracle_candidate_build(world, real_writer())
     # reversion: the first executing substep deletes the whole chart again (the audit's F1 line)
-    cls = load_variant(tmp_path, 'cur.execute("DELETE FROM kala_convergence WHERE chart_id = %s AND generation = %s",\n                            (chart_id, self._write_generation()))',
+    cls = load_variant(tmp_path, 'cur.execute("DELETE FROM kala_convergence WHERE chart_id = %s AND generation = %s AND (generation <> \'legacy\' OR convergence_id = ANY(%s::bigint[]))",\n                            (chart_id, self._write_generation(), self._locked_legacy_ids))',
                        'cur.execute("DELETE FROM kala_convergence WHERE chart_id = %s", (chart_id,))')
     with pytest.raises(AssertionError, match='changed a served convergence row'):
         oracle_candidate_build(world, cls)
@@ -531,6 +531,7 @@ def test_w2_unbound_rebuild_after_publish_is_refused_and_leaves_the_head_and_its
         return oracle_unbound_rebuild_after_publish(world, real_writer(), writer_grain.UnboundRewriteRefused)
     # reversion: the refusal is removed ('allow'); the unbound build proceeds
     copy = mutated(writer_grain, tmp_path, 'if head is not None:\n        raise UnboundRewriteRefused(', 'if False:\n        raise UnboundRewriteRefused(')
+    copy.refuse_unbound_cascade = lambda *a, **k: None      # N2 guards the same served legacy children; this claim is the head refusal alone
     monkeypatch.setattr(ka_sangam, 'convergence_generation', copy.convergence_generation)
     monkeypatch.setattr(ka_sangam, 'refuse_unbound_rewrite', copy.refuse_unbound_rewrite)
     with pytest.raises(AssertionError, match='was allowed'):
@@ -806,6 +807,7 @@ def test_r1_no_reader_reads_the_base_table():
     owners = {'pipeline/orchestrator/writers/ka_sangam.py',           # the writer of the partitions
               'pipeline/orchestrator/writers/ka_vighnakara.py',       # candidate-bound: reads WHERE generation = its candidate's (SR-K9-BIND B1a, oracle B1a)
               'services/kala_core/rebuild_control.py',                 # teardown: reads the candidate's rows to prove what a cascade would reach
+              'services/kala_core/writer_grain.py',                    # N2: counts the referencing rows of the legacy partition before an unbound rewrite
               'services/kala_core/publication.py',                     # the zero-row detector counts the CANDIDATE's own convergence rows (WHERE generation = the candidate: SR-K9-ADMITTED-ZERO)
               'services/kala_core/idempotency/__init__.py'}            # the generation-scoped delete map (never called by the plan)
     offenders = [str(p.relative_to(SIDECAR)) for base in ('pipeline/orchestrator/writers', 'services') for p in (SIDECAR / base).rglob('*.py')

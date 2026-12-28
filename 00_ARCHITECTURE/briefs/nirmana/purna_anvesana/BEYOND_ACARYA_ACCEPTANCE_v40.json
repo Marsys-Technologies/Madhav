@@ -1,0 +1,100 @@
+{
+  "schema_version": "madhav-purna-anvesana/beyond-acarya-acceptance/v40",
+  "campaign_id": "madhav-purna-anvesana",
+  "packet_id": "MADHAV-SIGN-STABILITY-SOURCE-IDENTITY",
+  "predecessor": {
+    "artifact": "BEYOND_ACARYA_ACCEPTANCE_v39.json",
+    "artifact_hash": "sha256:84b7d36f2494d314b6a5899def0a69c6de86dfcfeb2ea4cf3175aba52f0b8ab8",
+    "acceptance_version": "beyond-acarya-source-acceptance-v2",
+    "capability_content_hash": "sha256:184795847f096484d5990a09d7f064a3892a6325b15a03e0374f4e59908b371c",
+    "report_hash": "sha256:580ebd9e4510a60b2e21739aeca3910facbc9bec08ce083098057f3866616eff"
+  },
+  "preserves_historical_predecessor": true,
+  "acceptance_version": "beyond-acarya-source-acceptance-v2",
+  "corpus_version": "beyond-acarya-inquiry-corpus-v1",
+  "temporal_anchor_date": "2026-09-15",
+  "evaluated_source_revision": "a892cb3572234f4ca029412a4af8043aeaac2fd1",
+  "generated_snapshot": {
+    "path": "platform/src/generated/capability_knowledge.snapshot.json",
+    "generated_at": "2026-10-02T02:18:40.000Z",
+    "snapshot_file_sha256": "sha256:505f2f2fe9d6216bb5108d53629db156186e605eb78c3664282e5f0f7f49ecec",
+    "capability_content_hash": "sha256:ebe990da11f2bcf919bd9fb9a119814d2c2bf95da78f6d481389b8902ef528e6",
+    "source_catalog_fingerprint": "sha256:bb332918385b8113c96d464d87a0c35925b80487cf2515529c0c748fe2e9e954",
+    "semantic_review_fingerprint": "sha256:8c860a8f1782f6a56c285a007cc07b4fa892742d7a0043c44e21a657d3e62f75",
+    "producer_contract_fingerprint": "sha256:02ad39aea0c40b14036f91724f8592fc881ab03fe582ce83b343f8efb62f9225"
+  },
+  "capability_content_hash": "sha256:ebe990da11f2bcf919bd9fb9a119814d2c2bf95da78f6d481389b8902ef528e6",
+  "report_hash": "sha256:f8adee0041d473b548e180fbbcf12be083d2e3d81113c36b7c0273d4802d08ba",
+  "evidence_kind": "synthetic_source_local",
+  "source_status": "SOURCE_ONLY_NOT_LIVE",
+  "verdict": "PROSPECTIVE_SOURCE_IDENTITY_SUCCESSOR",
+  "metrics": {
+    "novel_combination_suite": {
+      "passed": true,
+      "cases": 5,
+      "expected_novel_capabilities": 13,
+      "missing_novel_capabilities": 0
+    },
+    "omission_rate": {
+      "passed": true,
+      "omitted": 0,
+      "expected": 25,
+      "rate": 0
+    },
+    "route_coverage": {
+      "passed": true,
+      "covered": 34,
+      "expected": 34,
+      "rate": 1
+    },
+    "semantic_edge_coverage": {
+      "passed": true,
+      "covered": 9,
+      "expected": 9,
+      "rate": 1
+    },
+    "long_inquiry_closure": {
+      "passed": true,
+      "completed_cases": 1,
+      "total_cases": 1,
+      "blocked_case_ids": [],
+      "minimum_iterations_observed": 10,
+      "pagination_continuations": 1,
+      "retained_earlier_evidence": true
+    },
+    "abstention_quality": {
+      "passed": true,
+      "passed_cases": 3,
+      "total_cases": 3,
+      "cases": {
+        "missing_required_floor_rejected": true,
+        "capped_material_frontier_blocked": true,
+        "unavailable_channel_abstained": true
+      }
+    }
+  },
+  "claim_ceiling": "SOURCE_SCOPE_COMPLETE_WITH_AUTHORITY_BOUND_REMAINDER",
+  "expert_domain_review": "REQUIRED_BEFORE_EMPIRICAL_ACCEPTANCE",
+  "empirical_answer_quality": "NOT_RUN",
+  "production_validation": "NOT_RUN",
+  "deployed_route_validation": "NOT_RUN",
+  "candidate_validation": "NOT_RUN",
+  "provenance_note": "The structural sign scan withholds unsupported estimates. Its source query and capability text change the semantic review and catalogue fingerprints. The executable corpus, six metric groups and producer contracts match v39. The evidence covers the local source only.",
+  "source_identity_transition": {
+    "sources": [
+      {
+        "path": "platform/src/lib/retrieval/registry/layers/L4_phala/query_phala_calibration.ts",
+        "field": "rectification",
+        "change": "Returns sign stability in time order and withholds birth-time recommendations."
+      },
+      {
+        "path": "platform/src/lib/retrieval/registry/knowledge/source_query_availability.ts",
+        "field": "phala_rectification",
+        "change": "Binds the structural scan to the filtered and ordered candidate query."
+      }
+    ],
+    "semantic_review_fingerprint_unchanged": false,
+    "producer_contract_fingerprint_unchanged": true,
+    "metrics_corpus_and_denominators_unchanged": true
+  }
+}

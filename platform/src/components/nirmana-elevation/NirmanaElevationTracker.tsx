@@ -72,7 +72,7 @@ function staleStateCopy(snapshot: NirmanaElevationSnapshot): { heading: string, 
       case 'unknown':
         return {
           heading: 'Tracker awaiting first synchronization',
-          detail: 'No program synchronization observation has been received yet. Progress and asset labels are intentionally withheld until the first governed observation is available.',
+          detail: 'No program synchronization observation has been received yet. Counts and labels are unverified until a governed observation confirms them.',
         }
       case 'baseline_missing':
         return {
@@ -82,12 +82,12 @@ function staleStateCopy(snapshot: NirmanaElevationSnapshot): { heading: string, 
       case 'plan_adaptation_required':
         return {
           heading: 'Tracker awaiting plan adaptation review',
-          detail: 'The latest observation found a change to the governed plan. Displayed progress remains withheld until that change is reviewed and accepted.',
+          detail: 'The latest observation found a change to the governed plan. Treat the snapshot as unverified pending review.',
         }
       case 'evidence_refresh_required':
         return {
           heading: 'Tracker awaiting evidence refresh',
-          detail: 'Previously accepted program evidence is no longer current. Displayed progress remains withheld until refreshed evidence is reviewed.',
+          detail: 'Previously accepted program evidence is no longer current. Treat the snapshot as unverified pending evidence review.',
         }
       case 'label_refresh_required':
         return {
@@ -135,7 +135,7 @@ function NirmanaElevationTrackerV2View({ snapshot, onBaselineAccepted }: {
     <CampaignSnapshotStrip snapshot={snapshot} />
     {snapshot.program_sync.status === 'unknown' && <section aria-labelledby="synchronization-setup-heading" className="rounded-xl border border-brand-warn/60 bg-brand-warn/10 p-4">
       <h2 id="synchronization-setup-heading" className="font-serif text-lg text-brand-gold-cream">Synchronization setup required</h2>
-      <p className="mt-1 text-sm text-brand-text-2">No monitor observation has been recorded. The tracker is refreshing its available evidence, but program progress and labels remain unknown until the monitor records its first governed observation.</p>
+      <p className="mt-1 text-sm text-brand-text-2">No monitor observation has been recorded. The tracker can display available records, but cannot confirm current progress.</p>
       <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-brand-text-2">
         <li>First, verify the dedicated monitor scheduler in Google Cloud is provisioned and enabled.</li>
         <li>Then wait for its natural five-minute run; do not create a manual observation.</li>
@@ -311,7 +311,7 @@ export function NirmanaElevationTracker({
   if (!snapshot) {
     return <section aria-live="polite" className="rounded-xl border border-brand-border bg-brand-surface p-6 text-center">
       <CloudOff aria-hidden="true" className="mx-auto size-6 text-brand-warn" />
-      <h1 className="mt-3 font-serif text-2xl text-brand-gold-cream">Nirmāṇa Elevation Tracker</h1>
+      <h1 className="mt-3 font-serif text-2xl text-brand-gold-cream">Programme progress</h1>
       <p className="mt-2 text-sm text-brand-text-2">{failure ? `Live snapshot unavailable — ${failure.message}` : 'Obtaining the live evidence snapshot…'}</p>
     </section>
   }

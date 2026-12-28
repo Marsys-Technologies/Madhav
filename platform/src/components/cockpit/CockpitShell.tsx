@@ -1,18 +1,7 @@
 'use client'
 
-/**
- * CockpitShell — client-side cockpit page shell
- * Obsidian theme, top bar + left sidebar + tabbed main content
- * [PHASE-C-02]
- */
-
 import { useState, useCallback } from 'react'
 import { BuildControlsBar } from './BuildControlsBar'
-import { LiveBuildGraph } from './LiveBuildGraph'
-import { AssetTable, type AssetRow } from './AssetTable'
-
-// ─── Types ────────────────────────────────────────────────────────────────────
-
 interface BuildMeta {
   build_id: string
   status: string
@@ -20,6 +9,7 @@ interface BuildMeta {
 }
 
 interface Props {
+  canStop?: boolean
   chartId: string
   chartName: string
   birthDate: string
@@ -30,34 +20,22 @@ interface Props {
   latestBuildUnavailable?: boolean
 }
 
-type Tab = 'graph' | 'ayanamsha' | 'assets' | 'eventlog' | 'preview'
-
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'graph',     label: 'Live Graph' },
-  { id: 'ayanamsha', label: 'By Ayanamsha' },
-  { id: 'assets',    label: 'Assets' },
-  { id: 'eventlog',  label: 'Event Log' },
-  { id: 'preview',   label: 'Data Preview' },
-]
-
-// ─── Status pill ──────────────────────────────────────────────────────────────
-
 function StatusPill({ status }: { status: string | undefined }) {
   const map: Record<string, { label: string; cls: string }> = {
     unavailable: { label: 'UNAVAILABLE', cls: 'bg-[#c8842a]/10 text-[var(--warning)]' },
     planned:   { label: 'PLANNED',   cls: 'bg-[#d4a648]/10 text-[#d4a648]' },
     paused:    { label: 'PAUSED',    cls: 'bg-[#c8842a]/10 text-[var(--warning)]' },
     completed: { label: 'COMPLETE',  cls: 'bg-[#4a8c5c]/10 text-[var(--success)]' },
-    stopped:   { label: 'STOPPED',   cls: 'bg-[#5a5550]/10 text-[var(--text-secondary)]' },
+    stopped:   { label: 'STOPPED',   cls: 'bg-[#5a5550]/10 text-[var(--folio-muted)]' },
     pending:   { label: 'PENDING',   cls: 'bg-[#d4a648]/10 text-[#d4a648]' },
     queued:    { label: 'BUILDING',  cls: 'bg-[#d4a648]/10 text-[#d4a648] animate-pulse' },
     running:   { label: 'BUILDING',  cls: 'bg-[#d4a648]/10 text-[#d4a648] animate-pulse' },
     success:   { label: 'COMPLETE',  cls: 'bg-[#4a8c5c]/10 text-[var(--success)]' },
     failed:    { label: 'FAILED',    cls: 'bg-[#9c3a2a]/10 text-[var(--danger)]' },
     partial:   { label: 'PARTIAL',   cls: 'bg-[#c8842a]/10 text-[var(--warning)]' },
-    cancelled: { label: 'STOPPED',   cls: 'bg-[#5a5550]/10 text-[var(--text-secondary)]' },
+    cancelled: { label: 'STOPPED',   cls: 'bg-[#5a5550]/10 text-[var(--folio-muted)]' },
   }
-  const cfg = status ? (map[status] ?? { label: 'IDLE', cls: 'bg-[#1a1820] text-[#8a8070]' }) : { label: 'IDLE', cls: 'bg-[#1a1820] text-[#8a8070]' }
+  const cfg = status ? (map[status] ?? { label: 'IDLE', cls: 'bg-[#1a1820] text-[var(--folio-muted)]' }) : { label: 'IDLE', cls: 'bg-[#1a1820] text-[var(--folio-muted)]' }
   return (
     <span className={`rounded-md px-2 py-0.5 text-xs font-mono font-semibold ${cfg.cls}`}>
       {cfg.label}
@@ -70,14 +48,14 @@ function StatusPill({ status }: { status: string | undefined }) {
 function BuildMetaCard({ build, unavailable = false }: { build: BuildMeta | null; unavailable?: boolean }) {
   if (unavailable) {
     return (
-      <div role="status" className="rounded-lg border border-[#1a1820] bg-[#08070a] p-4 text-[var(--text-secondary)] text-sm">
+      <div role="status" className="rounded-lg border border-[var(--folio-divider)] bg-[var(--folio-panel)] p-4 text-[var(--folio-muted)] text-sm">
         Latest build status is temporarily unavailable. Refresh the page to try again.
       </div>
     )
   }
   if (!build) {
     return (
-      <div className="rounded-lg border border-[#1a1820] bg-[#08070a] p-4 text-[var(--text-secondary)] text-sm">
+      <div className="rounded-lg border border-[var(--folio-divider)] bg-[var(--folio-panel)] p-4 text-[var(--folio-muted)] text-sm">
         No builds yet.
       </div>
     )
@@ -86,22 +64,22 @@ function BuildMetaCard({ build, unavailable = false }: { build: BuildMeta | null
     ? new Date(build.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
     : 'Not yet available'
   return (
-    <div className="rounded-lg border border-[#1a1820] bg-[#08070a] p-4 text-sm space-y-2">
+    <div className="rounded-lg border border-[var(--folio-divider)] bg-[var(--folio-panel)] p-4 text-sm space-y-2">
       <div className="flex items-center justify-between">
-        <span className="text-[#8a8070]">Build ID</span>
-        <span className="font-mono text-[#c8bfb0] text-xs">{build.build_id.slice(0, 8)}…</span>
+        <span className="text-[var(--folio-muted)]">Build ID</span>
+        <span className="font-mono text-[var(--folio-ink)] text-xs">{build.build_id.slice(0, 8)}…</span>
       </div>
       <div className="flex items-center justify-between">
-        <span className="text-[#8a8070]">Created</span>
-        <span className="text-[#c8bfb0] text-xs">{created}</span>
+        <span className="text-[var(--folio-muted)]">Created</span>
+        <span className="text-[var(--folio-ink)] text-xs">{created}</span>
       </div>
       <div className="flex items-center justify-between">
-        <span className="text-[#8a8070]">Status</span>
+        <span className="text-[var(--folio-muted)]">Status</span>
         <StatusPill status={build.status} />
       </div>
       <div role="group" aria-label="Ayanamsha count" className="flex items-center justify-between">
-        <span className="text-[#8a8070]">Ayanamshas</span>
-        <span className="text-[#c8bfb0] text-xs" title="This run does not record an ayanamsha count.">
+        <span className="text-[var(--folio-muted)]">Ayanamshas</span>
+        <span className="text-[var(--folio-ink)] text-xs" title="This run does not record an ayanamsha count.">
           Unavailable
         </span>
       </div>
@@ -111,8 +89,7 @@ function BuildMetaCard({ build, unavailable = false }: { build: BuildMeta | null
 
 // ─── Main shell ───────────────────────────────────────────────────────────────
 
-export function CockpitShell({ chartId, chartName, birthDate, birthTime, birthPlace, latestBuild, latestBuildUnavailable = false }: Props) {
-  const [activeTab, setActiveTab] = useState<Tab>('graph')
+export function CockpitShell({ canStop = false, chartId, chartName, birthDate, birthTime, birthPlace, latestBuild, latestBuildUnavailable = false }: Props) {
   const serverSnapshotKey = JSON.stringify([
     chartId, latestBuildUnavailable, latestBuild?.build_id ?? null,
     latestBuild?.status ?? null, latestBuild?.created_at ?? null,
@@ -120,7 +97,6 @@ export function CockpitShell({ chartId, chartName, birthDate, birthTime, birthPl
   const [runState, setRunState] = useState({
     snapshotKey: serverSnapshotKey, generation: 0, build: latestBuild, requestAcknowledged: false,
   })
-  const [assets] = useState<AssetRow[]>([])
   const sameSnapshot = runState.snapshotKey === serverSnapshotKey
   // Reconcile before children render; an equivalent parent render keeps local pending state.
   if (!sameSnapshot) {
@@ -146,120 +122,26 @@ export function CockpitShell({ chartId, chartName, birthDate, birthTime, birthPl
     }
   }, [serverSnapshotKey, runState.generation])
 
+  const active = ['planned', 'running', 'paused'].includes(currentBuild?.status ?? '')
   return (
-    <div className="min-h-screen bg-[#08070a] text-[#f5f0e8] flex flex-col">
-      {/* Top bar */}
-      <div className="flex items-center justify-between border-b border-[#1a1820] px-6 py-3 bg-[#0d0c10]">
-        <div className="flex items-center gap-4">
-          <div>
-            <h1 className="font-serif text-lg text-[#d4a648] leading-tight">{chartName}</h1>
-            <p className="text-xs text-[#8a8070] mt-0.5">
-              {birthDate} · {birthTime} · {birthPlace}
-            </p>
-          </div>
-          <StatusPill status={buildStatusUnavailable ? 'unavailable' : currentBuild?.status} />
+    <section aria-label="Advanced builds" className="j5-panel space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 [overflow-wrap:anywhere]">
+          <h2>{chartName}</h2>
+          <p className="j1-note">{[birthDate, birthTime, birthPlace].filter(Boolean).join(' · ')}</p>
         </div>
-        {!buildStatusUnavailable && (
-          <BuildControlsBar
-            chartId={chartId}
-            buildId={currentBuild?.build_id}
-            buildStatus={currentBuild?.status}
-            onBuildStart={handleBuildStart}
-          />
-        )}
-      </div>
-
-      {/* Body: sidebar + main */}
-      <div className="flex flex-1 overflow-hidden">
-        {/* Left sidebar */}
-        <aside className="w-72 shrink-0 border-r border-[#1a1820] bg-[#0d0c10] flex flex-col gap-4 p-4 overflow-y-auto">
-          <div>
-            <p className="text-xs text-[var(--text-secondary)] uppercase tracking-widest mb-2">Current Build</p>
-            <BuildMetaCard build={currentBuild} unavailable={buildStatusUnavailable} />
-            {requestAcknowledged && (
-              <p role="status" className="mt-2 text-xs text-[var(--text-secondary)]">
-                Request accepted. Refresh the page for the current run status.
-              </p>
-            )}
-          </div>
-
-          {/* Build history placeholder */}
-          <div>
-            <p className="text-xs text-[var(--text-secondary)] uppercase tracking-widest mb-2">Build History</p>
-            {buildStatusUnavailable ? (
-              <div className="text-xs text-[var(--text-secondary)]">Build history is unavailable.</div>
-            ) : latestBuild ? (
-              <div className="rounded-lg border border-[#1a1820] bg-[#08070a] px-3 py-2 text-xs text-[var(--text-secondary)]">
-                {latestBuild.build_id.slice(0, 8)}… · {latestBuild.status}
-              </div>
-            ) : (
-              <div className="text-xs text-[var(--text-secondary)]">No prior builds.</div>
-            )}
-          </div>
-        </aside>
-
-        {/* Main content area */}
-        <main className="flex-1 flex flex-col overflow-hidden">
-          {/* Tab bar */}
-          <div className="flex items-center gap-1 border-b border-[#1a1820] px-4 pt-3 pb-0 bg-[#0d0c10]">
-            {TABS.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-2 text-sm rounded-t-md transition-colors ${
-                  activeTab === tab.id
-                    ? 'text-[#d4a648] border-b-2 border-[#d4a648] bg-transparent font-medium'
-                    : 'text-[#8a8070] hover:text-[#c8bfb0]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Tab content */}
-          <div className="flex-1 overflow-auto p-6">
-            {buildStatusUnavailable ? (
-              <div className="text-sm text-[var(--text-secondary)]">Build details are temporarily unavailable.</div>
-            ) : (
-              <>
-            {activeTab === 'graph' && (
-              <LiveBuildGraph
-                buildId={currentBuild?.build_id ?? ''}
-                chartId={chartId}
-              />
-            )}
-
-            {activeTab === 'ayanamsha' && (
-              <div className="text-[var(--text-secondary)] text-sm">
-                Per-ayanamsha breakdown — available once build completes.
-              </div>
-            )}
-
-            {activeTab === 'assets' && (
-              <AssetTable
-                buildId={currentBuild?.build_id ?? ''}
-                chartId={chartId}
-                assets={assets}
-              />
-            )}
-
-            {activeTab === 'eventlog' && (
-              <div className="text-[var(--text-secondary)] text-sm">
-                Event log — streams build events as they arrive.
-              </div>
-            )}
-
-            {activeTab === 'preview' && (
-              <div className="text-[var(--text-secondary)] text-sm">
-                Data preview — query the built assets here.
-              </div>
-            )}
-              </>
-            )}
-          </div>
-        </main>
-      </div>
-    </div>
+        <StatusPill status={buildStatusUnavailable ? 'unavailable' : currentBuild?.status} />
+      </header>
+      <h3 className="font-semibold">Latest run</h3>
+      <BuildMetaCard build={currentBuild} unavailable={buildStatusUnavailable} />
+      {requestAcknowledged && <p role="status">Request accepted. Refresh the page for the current run status.</p>}
+      {!buildStatusUnavailable && (active && !canStop
+        ? <p className="j1-note">Only an administrator can stop this run.</p>
+        : <>
+          <p className="j1-note">These actions cover all eligible assets for this chart, including layers beyond Bodha. Rebuild All repeats completed work and may incur costs. It does not clear data first.</p>
+          <BuildControlsBar key={serverSnapshotKey} chartId={chartId} buildId={currentBuild?.build_id}
+            buildStatus={currentBuild?.status} onBuildStart={handleBuildStart} />
+        </>)}
+    </section>
   )
 }

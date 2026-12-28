@@ -63,7 +63,7 @@ beforeEach(() => {
 })
 
 const PAGES: Array<{ name: string; load: () => Promise<{ default: () => Promise<unknown> }> }> = [
-  { name: 'cockpit/page.tsx', load: () => import('@/app/cockpit/page') as never },
+  { name: 'cockpit/page.tsx', load: () => import('@/components/admin/AiToday') as never },
   { name: 'information/atlas/page.tsx', load: () => import('@/app/information/atlas/page') as never },
 ]
 

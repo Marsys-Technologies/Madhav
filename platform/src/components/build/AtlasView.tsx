@@ -179,7 +179,7 @@ function AssetCard({
   const [sampleLoading, setSampleLoading] = useState(false)
 
   const tables = getDisplayTables(asset)
-  const canShowSample = asset.asset_type !== 'service' && asset.storage_type !== 'postgres_view'
+  const canShowSample = Boolean(chartId) && asset.asset_type !== 'service' && asset.storage_type !== 'postgres_view'
 
   async function loadSample() {
     setSampleLoading(true)
@@ -190,18 +190,18 @@ function AssetCard({
         `&limit=10`
       const r = await fetch(url)
       const d = await r.json()
-      if (d.errors?.length) {
-        setSample({ columns: [], rows: [], table: null, fetched_at: new Date().toISOString(), error: d.errors[0] })
+      if (!r.ok || d.errors?.length || !Array.isArray(d.data?.rows)) {
+        throw new Error('Sample unavailable')
       } else {
         setSample(d.data)
       }
-    } catch (e) {
+    } catch {
       setSample({
         columns: [],
         rows: [],
         table: null,
         fetched_at: new Date().toISOString(),
-        error: (e as Error).message,
+        error: 'Sample unavailable. Try loading it again.',
       })
     } finally {
       setSampleLoading(false)
@@ -291,7 +291,9 @@ function AssetCard({
                     {stat.actual_rows !== null ? stat.actual_rows.toLocaleString() : '—'}
                   </span>
                   {stat.error && (
-                    <span className="bt-label text-[var(--folio-error)]">{stat.error}</span>
+                    <span className="bt-label text-[var(--folio-error)]">
+                      {stat.error === 'timeout' ? 'Count timed out' : 'Check asset status'}
+                    </span>
                   )}
                   {stat.last_built_at && (
                     <span className="bt-label text-muted-foreground">
@@ -432,57 +434,70 @@ export function AtlasView({
   assets: AtlasAsset[]
   defaultChartId: string
 }) {
-  const [chartId, setChartId] = useState(defaultChartId)
   const chartSelectorId = useId()
-  const [clients, setClients] = useState<ClientOption[]>([])
-  const [clientsLoading, setClientsLoading] = useState(true)
-  const [stats, setStats] = useState<Map<string, AssetStat>>(new Map())
-  const [statsLoading, setStatsLoading] = useState(true)
-  const [statsFetchedAt, setStatsFetchedAt] = useState<string | null>(null)
+  const [selection, setSelection] = useState(defaultChartId)
+  const [clients, setClients] = useState<ClientOption[] | null>(null)
+  const [listFailed, setListFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [counts, setCounts] = useState<{
+    chart: string
+    attempt: number
+    data: Map<string, AssetStat> | null
+    fetchedAt: string | null
+  } | null>(null)
+
+  // The configured default may be absent from the authorised directory.
+  // Do not fetch or display its statistics under another chart's name.
+  const chartId = clients?.some(c => c.chart_id === selection)
+    ? selection : clients?.length === 1 ? clients[0].chart_id : ''
+  const current = counts?.chart === chartId && counts.attempt === attempt ? counts : null
+  const stats = useMemo(() => current?.data ?? new Map<string, AssetStat>(), [current])
+  const statsLoading = Boolean(chartId) && !current
+  const statsFetchedAt = current?.fetchedAt
 
   useEffect(() => {
-    fetch('/api/clients')
-      .then((r) => r.json())
-      .then((rows: Record<string, unknown>[]) => {
-        if (!Array.isArray(rows)) return
-        const nameCounts = new Map<string, number>()
-        for (const r of rows) {
-          const base = String(r.subject_name || r.name || 'Unknown')
-          nameCounts.set(base, (nameCounts.get(base) ?? 0) + 1)
-        }
-        setClients(
-          rows
-            .filter((r) => typeof r.chart_id === 'string' && r.chart_id)
-            .map((r) => {
-              const base = String(r.subject_name || r.name || 'Unknown')
-              const display =
-                (nameCounts.get(base) ?? 1) > 1
-                  ? `${base} (${String(r.birth_date ?? (r.chart_id as string).slice(0, 8))})`
-                  : base
-              return { chart_id: r.chart_id as string, display_name: display }
-            })
-        )
-      })
-      .catch(() => {})
-      .finally(() => setClientsLoading(false))
-  }, [])
-
-  useEffect(() => {
-    const initialFetch = setTimeout(() => {
-      setStatsLoading(true)
-      fetch(`/api/cockpit/stats?chart_id=${encodeURIComponent(chartId)}`)
-        .then((r) => r.json())
-        .then((d) => {
-          const map = new Map<string, AssetStat>()
-          for (const s of d.data?.assets ?? []) map.set(s.asset_id, s)
-          setStats(map)
-          setStatsFetchedAt(d.fetched_at ?? null)
-          setStatsLoading(false)
+    if (clients) return
+    const controller = new AbortController()
+    const { signal } = controller
+    void fetch('/api/clients', { signal, cache: 'no-store' })
+      .then(async response => {
+        if (!response.ok) throw new Error()
+        const rows = await response.json()
+        if (!Array.isArray(rows)) throw new Error()
+        const entries = rows.map(row => {
+          const id = row.id || row.chart_id
+          if (typeof id !== 'string' || !id) throw new Error()
+          return { id, name: String(row.subject_name || row.name || 'Unnamed chart'), date: String(row.birth_date ?? '').slice(0, 10) }
         })
-        .catch(() => setStatsLoading(false))
-    }, 0)
-    return () => clearTimeout(initialFetch)
-  }, [chartId])
+        const names = new Map<string, number>()
+        for (const entry of entries) names.set(entry.name, (names.get(entry.name) ?? 0) + 1)
+        if (!signal.aborted) setClients(entries.map(({ id, name, date }) => ({
+          chart_id: id,
+          display_name: names.get(name) === 1 ? name : name + ' · ' + (date ? date + ' · ' : '') + id.slice(-6),
+        })))
+      })
+      .catch(() => { if (!signal.aborted) setListFailed(true) })
+    return () => controller.abort()
+  }, [clients, attempt])
+
+  useEffect(() => {
+    if (!chartId) return
+    const controller = new AbortController()
+    const { signal } = controller
+    void fetch(`/api/cockpit/stats?chart_id=${encodeURIComponent(chartId)}`, { signal, cache: 'no-store' })
+      .then(async response => {
+        if (!response.ok) throw new Error()
+        const result = await response.json()
+        if (result.errors?.length || !Array.isArray(result.data?.assets)) throw new Error()
+        const data = new Map<string, AssetStat>()
+        for (const item of result.data.assets) data.set(item.asset_id, item)
+        if (!signal.aborted) setCounts({ chart: chartId, attempt, data, fetchedAt: result.fetched_at ?? null })
+      })
+      .catch(() => {
+        if (!signal.aborted) setCounts({ chart: chartId, attempt, data: null, fetchedAt: null })
+      })
+    return () => controller.abort()
+  }, [chartId, attempt])
 
   const grouped = useMemo(() => {
     const map = new Map<string, AtlasAsset[]>()
@@ -523,22 +538,24 @@ export function AtlasView({
         <select
           id={chartSelectorId}
           value={chartId}
-          onChange={(e) => setChartId(e.target.value)}
-          disabled={clientsLoading}
+          onChange={(e) => { setSelection(e.target.value); setAttempt(n => n + 1) }}
+          disabled={!clients?.length}
           className="bt-body min-h-11 min-w-0 w-56 max-w-full text-sm rounded-md border border-border bg-card px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:opacity-50"
         >
-          {clientsLoading ? (
-            <option value={chartId}>Loading…</option>
-          ) : clients.length === 0 ? (
-            <option value={chartId}>{chartId}</option>
-          ) : (
-            clients.map((c) => (
-              <option key={c.chart_id} value={c.chart_id}>
-                {c.display_name}
-              </option>
-            ))
-          )}
+          {!chartId && <option value="" disabled>
+            {listFailed ? 'Charts unavailable' : !clients ? 'Loading…' : clients.length ? 'Choose a chart' : 'No charts available'}
+          </option>}
+          {clients?.map(c => <option key={c.chart_id} value={c.chart_id}>{c.display_name}</option>)}
         </select>
+        {(listFailed || current?.data === null) && (
+          <div role="alert" className="flex flex-wrap items-center gap-2">
+            {listFailed ? 'The chart list could not be loaded.' : 'Chart counts are unavailable.'}
+            <button type="button" className="min-h-11 text-[var(--folio-action)] underline" onClick={() => {
+              setListFailed(false)
+              setAttempt(n => n + 1)
+            }}>Try again</button>
+          </div>
+        )}
         {statsLoading && <span className="bt-label text-muted-foreground">fetching counts…</span>}
         {!statsLoading && statsFetchedAt && (
           <span className="bt-label text-muted-foreground">
@@ -550,27 +567,29 @@ export function AtlasView({
       {/* Summary bar */}
       <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border bg-card bg-[image:var(--folio-panel-wash)] px-4 py-2.5">
         <span className="bt-body text-muted-foreground">{assets.length} assets</span>
-        <span className="text-border">·</span>
-        <span className="flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-emerald-500" />
-          <span className="bt-body">{statsLoading ? '…' : summary.lit} lit</span>
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-amber-500" />
-          <span className="bt-body">{statsLoading ? '…' : summary.amber} empty / building</span>
-        </span>
-        {(statsLoading || summary.red > 0) && (
+        {current?.data && <>
+          <span className="text-border">·</span>
           <span className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-red-500" />
-            <span className={`bt-body ${!statsLoading && summary.red > 0 ? 'text-[var(--folio-error)]' : ''}`}>
-              {statsLoading ? '…' : summary.red} error
-            </span>
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            <span className="bt-body">{summary.lit} lit</span>
           </span>
-        )}
-        <span className="flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-muted-foreground/30" />
-          <span className="bt-body">{statsLoading ? '…' : summary.grey} not built</span>
-        </span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-amber-500" />
+            <span className="bt-body">{summary.amber} empty / building</span>
+          </span>
+          {summary.red > 0 && (
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-red-500" />
+              <span className="bt-body text-[var(--folio-error)]">
+                {summary.red} error
+              </span>
+            </span>
+          )}
+          <span className="flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-muted-foreground/30" />
+            <span className="bt-body">{summary.grey} unconfirmed</span>
+          </span>
+        </>}
       </div>
 
       {/* Layer sections */}
@@ -589,7 +608,7 @@ export function AtlasView({
               <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <h2 className="bt-heading">{label}</h2>
                 <span className="bt-label text-muted-foreground">
-                  {statsLoading
+                  {!current?.data
                     ? `${layerAssets.length} assets`
                     : `${litCount}/${layerAssets.length} lit`}
                 </span>

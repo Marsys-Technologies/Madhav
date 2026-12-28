@@ -137,6 +137,9 @@ describe('assess_* served-generation fence', () => {
       expect(handler).toHaveBeenCalled()
       expect(handler.mock.calls[0]![0]).toMatchObject({ build_id: [SERVED] })
     }
+    expect(result.content['verdict_skeleton']).toMatchObject({
+      cross_surface: { reproducing_call: { args: { build_id: [SERVED], top_k: 10 } } },
+    })
     const reads = derivedReads()
     expect(reads.length).toBeGreaterThan(0)
     // No chart-fact or derived-store read escapes the fence.

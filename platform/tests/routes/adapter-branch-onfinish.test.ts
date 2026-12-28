@@ -70,7 +70,7 @@ describe.skip('adapter branch onFinish parity — source contract', () => {
 
 // ─── Functional unit tests on the helpers ────────────────────────────────────
 
-describe.skip('adapter branch onFinish parity — detectPredictionCandidates', () => {
+describe('adapter branch onFinish parity — detectPredictionCandidates', () => {
   it('returns empty array for text with no prediction markers', async () => {
     const { detectPredictionCandidates } = await import(
       '../../src/lib/ppl/prediction_detector'
@@ -114,7 +114,7 @@ describe.skip('adapter branch onFinish parity — detectPredictionCandidates', (
   })
 })
 
-describe.skip('adapter branch onFinish parity — writeContextAssemblyLog mock', () => {
+describe('adapter branch onFinish parity — writeContextAssemblyLog mock', () => {
   it('writeContextAssemblyLog mock from test-setup is callable', async () => {
     // The global mock in test-setup.ts stubs writeContextAssemblyLog as vi.fn().
     // Importing through the same alias must hit the mock.

@@ -46,7 +46,7 @@ async function guardChartAccess(chartId: string, uid: string): Promise<boolean> 
 
 // ── Step 1: adjudicate — one-tap verdict for UNRESOLVED closed window ─────────
 
-async function handleAdjudicate(chartId: string, uid: string, body: unknown) {
+async function handleAdjudicate(chartId: string, uid: string, body: unknown, followUp = false) {
   const { prediction_id, outcome } = body as {
     prediction_id: string
     outcome: 'happened' | 'partial' | 'didnt' | 'cant_say'
@@ -67,17 +67,32 @@ async function handleAdjudicate(chartId: string, uid: string, body: unknown) {
     cant_say: 'UNRESOLVED',
   }
 
-  await query(
-    `INSERT INTO mimamsa_adjudication_log
+  // Claim a due prompt and record its outcome in the same statement. Only
+  // the first answer can win, and a failed log write rolls the claim back.
+  const args = [chartId, prediction_id, outcome, verdictMap[outcome], uid]
+  const result = await query(
+    `WITH eligible AS (
+       UPDATE prashna_followup_schedule
+       SET status = 'answered', answered_at = now(), outcome = $3
+       WHERE $6::boolean AND chart_id = $1 AND prediction_id = $2
+         AND status = 'scheduled' AND fructification_date <= CURRENT_DATE
+       RETURNING prediction_id
+     )
+     INSERT INTO mimamsa_adjudication_log
        (chart_id, prediction_id, outcome, verdict_mapped, adjudicator_uid, adjudicated_at)
-     VALUES ($1, $2, $3, $4, $5, now())
+     SELECT $1, $2, $3, $4, $5, now()
+     WHERE NOT $6::boolean OR EXISTS (SELECT 1 FROM eligible)
      ON CONFLICT (chart_id, prediction_id) DO UPDATE SET
        outcome = EXCLUDED.outcome,
        verdict_mapped = EXCLUDED.verdict_mapped,
        adjudicator_uid = EXCLUDED.adjudicator_uid,
-       adjudicated_at = now()`,
-    [chartId, prediction_id, outcome, verdictMap[outcome], uid],
+       adjudicated_at = now()
+     RETURNING prediction_id`,
+    [...args, followUp],
   )
+  if (followUp && !result.rows.length) {
+    return NextResponse.json({ error: 'This follow-up is no longer due. Reload to check its status.' }, { status: 409 })
+  }
 
   // Signal mi_abhilekha resync (async — portal does not wait)
   void triggerResync(chartId, prediction_id)
@@ -130,7 +145,7 @@ async function handleScheduleFollowup(chartId: string, body: unknown) {
        composite_score = EXCLUDED.composite_score,
        fructification_date = EXCLUDED.fructification_date,
        follow_up_prompt = EXCLUDED.follow_up_prompt,
-       status = 'scheduled'`,
+       status = 'scheduled', answered_at = NULL, outcome = NULL`,
     [chartId, prediction_id, domain, composite_score ?? null, fructification_date, follow_up_prompt],
   )
 
@@ -257,6 +272,7 @@ export async function POST(
 
   const action = (body as { action?: string }).action
   switch (action) {
+    case 'answer_followup': return handleAdjudicate(chartId, user.uid, body, true)
     case 'adjudicate':      return handleAdjudicate(chartId, user.uid, body)
     case 'lel_entry':       return handleLelEntry(chartId, body)
     case 'schedule_followup': return handleScheduleFollowup(chartId, body)

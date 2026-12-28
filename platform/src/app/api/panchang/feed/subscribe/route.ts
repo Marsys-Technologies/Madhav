@@ -5,10 +5,10 @@
  *
  * Body: { location: string; personalise?: boolean; chart_id?: string }
  *
- * Returns: { feed_url: string; expires_at: number; token_sig: string }
+ * Returns: { feed_url: string; expires_at: number; jti: string }
  *   - feed_url: the full subscribable URL (no PII — token only carries location + hash)
  *   - expires_at: unix timestamp (90 days from now)
- *   - token_sig: the HMAC portion (for revocation reference in the token list)
+ *   - jti: the registration identifier (for revocation reference in the token list)
  *
  * Auth-gated: requires Firebase session.
  *
@@ -24,9 +24,20 @@ import {
   makeFeedTokenExpiry,
   type FeedTokenPayload,
 } from '@/lib/security/sign_url'
+import { feedLocation } from '@/lib/panchang/locations'
 import { registerFeedToken } from '@/lib/panchang/feed_revocations'
 
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? 'https://amjis-web.run.app'
+function configuredOrigin(): string | null {
+  try {
+    const app = new URL(process.env.APP_URL ?? '')
+    if (app.username || app.password) return null
+    if (app.protocol === 'https:') return app.origin
+    if (app.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(app.hostname)) return app.origin
+  } catch {
+    return null
+  }
+  return null
+}
 
 interface SubscribeBody {
   location?: string
@@ -45,7 +56,11 @@ export async function POST(request: NextRequest) {
     return res.badRequest('Invalid request body')
   }
 
-  const location = (body.location ?? 'bhubaneswar').toLowerCase().trim()
+  if (!body || typeof body !== 'object' || (body.location != null && typeof body.location !== 'string')) {
+    return res.badRequest('Invalid location')
+  }
+  const location = feedLocation(body.location ?? 'bhubaneswar')?.id
+  if (!location) return res.badRequest('Select a preset city to subscribe')
   const expires_at = makeFeedTokenExpiry()
   const issued_at = Math.floor(Date.now() / 1000)
 
@@ -54,7 +69,7 @@ export async function POST(request: NextRequest) {
 
   // If personalise + chart_id provided, hash the chart_id (never store/expose raw)
   let personalise: string | undefined
-  if (body.personalise && body.chart_id) {
+  if (body.personalise && typeof body.chart_id === 'string' && body.chart_id) {
     personalise = createHash('sha256').update(body.chart_id).digest('hex').slice(0, 16)
   }
 
@@ -67,7 +82,14 @@ export async function POST(request: NextRequest) {
     ...(personalise ? { personalise } : {}),
   }
 
-  const token = signFeedToken(tokenPayload)
+  const origin = configuredOrigin()
+  if (!origin) return res.internal('Calendar subscription is unavailable')
+  let token: string
+  try {
+    token = signFeedToken(tokenPayload)
+  } catch {
+    return res.internal('Calendar subscription is unavailable')
+  }
 
   // Register in DB: user_id stored only here (not in token)
   try {
@@ -78,12 +100,11 @@ export async function POST(request: NextRequest) {
       issued_at,
       expires_at,
     })
-  } catch (err) {
-    // Log but don't fail — token is valid even if DB registration fails
-    console.error('[subscribe] Failed to register token:', err)
+  } catch {
+    return res.internal('Could not register calendar subscription')
   }
 
-  const feedUrl = `${APP_URL}/api/panchang/feed.ics?token=${encodeURIComponent(token)}`
+  const feedUrl = `${origin}/api/panchang/feed.ics?token=${encodeURIComponent(token)}`
 
   return NextResponse.json(
     {
@@ -91,6 +112,6 @@ export async function POST(request: NextRequest) {
       expires_at,
       jti,
     },
-    { status: 200 },
+    { status: 200, headers: { 'Cache-Control': 'private, no-store' } },
   )
 }

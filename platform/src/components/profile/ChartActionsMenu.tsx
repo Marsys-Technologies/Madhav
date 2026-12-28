@@ -23,7 +23,7 @@ export interface ChartActionsMenuProps {
 }
 
 const ITEM =
-  'jw-touch flex min-h-11 w-full items-center px-4 text-left text-sm text-[var(--jw-ink)] hover:bg-[var(--jw-tint)] focus-visible:bg-[var(--jw-tint)] focus-visible:outline-none'
+  'jw-touch flex min-h-11 w-full items-center px-4 text-left text-sm text-[var(--jw-ink)] hover:bg-[var(--jw-tint)] focus-visible:bg-[var(--jw-tint)] focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-[var(--folio-focus)]'
 
 export function ChartActionsMenu({ chartId, chartName, canBuild, isSuperAdmin, canShare }: ChartActionsMenuProps) {
   const [open, setOpen] = useState(false)
@@ -52,7 +52,10 @@ export function ChartActionsMenu({ chartId, chartName, canBuild, isSuperAdmin, c
   return (
     <div
       ref={rootRef}
-      className="relative"
+      className="relative max-w-full"
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && open) {
           event.stopPropagation()
@@ -75,7 +78,7 @@ export function ChartActionsMenu({ chartId, chartName, canBuild, isSuperAdmin, c
       {open && (
         <ul
           id={listId}
-          className="absolute right-0 top-full z-30 mt-2 min-w-56 overflow-hidden rounded-md border border-[var(--jw-rule-strong)] bg-[var(--jw-raise)] py-1 shadow-lg"
+          className="absolute right-0 top-full z-30 mt-2 w-56 max-w-[calc(100vw-4rem)] overflow-hidden rounded-md border border-[var(--jw-rule-strong)] bg-[var(--jw-raise)] py-1 shadow-lg"
         >
           {canBuild && (
             <li>
@@ -94,7 +97,7 @@ export function ChartActionsMenu({ chartId, chartName, canBuild, isSuperAdmin, c
           {isSuperAdmin && (
             <li>
               <Link href="/admin?tab=audit" className={ITEM} onClick={() => setOpen(false)}>
-                Audit log
+                Administration audit log
               </Link>
             </li>
           )}
@@ -102,7 +105,7 @@ export function ChartActionsMenu({ chartId, chartName, canBuild, isSuperAdmin, c
             <li className="mt-1 border-t border-[var(--jw-rule)] pt-1">
               <button
                 type="button"
-                className={`${ITEM} text-[var(--jw-danger)]`}
+                className={`${ITEM} text-[var(--folio-error)]`}
                 onClick={() => {
                   setOpen(false)
                   setDeleteOpen(true)

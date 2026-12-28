@@ -108,6 +108,9 @@ const nextConfig: NextConfig = {
   // GCP SDK packages use dynamic requires internally — exclude from webpack bundle
   // so they're loaded from node_modules at runtime in the standalone container.
   serverExternalPackages: [
+    // Load the reporting SDK in Node with its supplied HTTP transport.
+    // Bundling retry-request otherwise resolves its unused legacy fallback.
+    "@google-cloud/error-reporting",
     "@google-cloud/tasks",
     "@google-cloud/run",
     "@google-cloud/pubsub",

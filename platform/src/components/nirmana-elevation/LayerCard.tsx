@@ -22,9 +22,9 @@ const STATE_LABEL: Record<LayerActivityState, string> = {
 }
 
 const STATE_CLASS: Record<LayerActivityState, string> = {
-  completed: 'border-brand-ok/60 bg-brand-ok/10 text-brand-ok',
+  completed: 'border-brand-ok/60 bg-brand-ok/10 text-[var(--success)]',
   active: 'border-brand-gold-1/60 bg-brand-gold-1/10 text-brand-gold-2',
-  pending: 'border-brand-border bg-brand-bg text-brand-text-3',
+  pending: 'border-brand-border bg-brand-bg text-[var(--folio-muted)]',
   unknown: 'border-brand-warn/60 bg-brand-warn/10 text-brand-warn',
 }
 
@@ -58,7 +58,8 @@ export function LayerCard({ layer, assets, onOpenAudit, defaultOpen = false }: {
 }) {
   const [open, setOpen] = useState(defaultOpen)
   const state = layer.activity_state
-  const percent = layer.completion.percent
+  const hasDenominator = layer.assets_total !== null
+  const percent = hasDenominator ? layer.completion.percent : null
   const panelId = `layer-card-panel-${layer.layer_id}`
 
   const toggle = () => setOpen((value) => !value)
@@ -79,7 +80,7 @@ export function LayerCard({ layer, assets, onOpenAudit, defaultOpen = false }: {
         className="flex w-full items-center justify-between gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-gold-1"
       >
         <span className="flex items-center gap-2">
-          <span aria-hidden="true" className="shrink-0">{open ? <ChevronDown className="size-4 text-brand-gold-2" /> : <ChevronRight className="size-4 text-brand-text-3" />}</span>
+          <span aria-hidden="true" className="shrink-0">{open ? <ChevronDown className="size-4 text-brand-gold-2" /> : <ChevronRight className="size-4 text-[var(--folio-muted)]" />}</span>
           <span className="text-sm font-semibold text-brand-text-1">{layer.layer_id} · {layer.layer_name}</span>
         </span>
         <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] ${STATE_CLASS[state]}`}>{STATE_LABEL[state]}</span>
@@ -97,14 +98,18 @@ export function LayerCard({ layer, assets, onOpenAudit, defaultOpen = false }: {
         >
           <span className="block h-full rounded-full bg-brand-gold-2" style={{ width: percent === null ? '0%' : `${percent}%` }} />
         </div>
-        <p className="text-xs text-brand-text-2">{percent === null ? '—' : `${percent}%`} · {layer.completion.earned}/{layer.completion.required} milestones</p>
+        <p className="text-xs text-brand-text-2">{hasDenominator
+          ? `${percent === null ? '—' : `${percent}%`} · ${layer.completion.earned}/${layer.completion.required} milestones`
+          : 'Milestone counts unavailable'}</p>
       </div>
 
-      <WaveProgressBar waveProgress={layer.wave_progress} />
+      {hasDenominator && <WaveProgressBar waveProgress={layer.wave_progress} />}
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-brand-text-3">
-        <span>{layer.frozen}/{layer.assets_total ?? '—'} frozen</span>
-        <span title={FRONTIER_LIMITATION_NOTE}>frontier: {layer.frontier_ready.length} ready</span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--folio-muted)]">
+        {hasDenominator && <>
+          <span>{layer.frozen}/{layer.assets_total} frozen</span>
+          <span title={FRONTIER_LIMITATION_NOTE}>frontier: {layer.frontier_ready.length} ready</span>
+        </>}
         <span>last activity {relativeTime(layer.last_evidence_at)}</span>
       </div>
     </div>

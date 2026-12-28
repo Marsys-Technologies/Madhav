@@ -13,6 +13,15 @@ vi.mock('google-auth-library', () => {
   }
 })
 
+const { cache } = vi.hoisted(() => ({ cache: new Map<string, string>() }))
+vi.mock('@/lib/cache/redis_client', () => ({
+  getRedis: () => ({
+    get: async (key: string) => cache.get(key),
+    set: async (key: string, value: string) => cache.set(key, value),
+  }),
+}))
+
+import { buildKey } from '@/lib/cache/shared_cache'
 import { embedText, embedTexts, EMBED_DIM } from '../embedText'
 
 function makeVector(seed: number): number[] {
@@ -58,6 +67,7 @@ describe('embeddings/embedText', () => {
   }
 
   beforeEach(() => {
+    cache.clear()
     process.env['GOOGLE_CLOUD_PROJECT'] = 'test-proj'
     process.env['VERTEX_AI_LOCATION'] = 'asia-south1'
   })
@@ -81,6 +91,26 @@ describe('embeddings/embedText', () => {
           task_type: 'RETRIEVAL_DOCUMENT',
           content: 'hello',
         })
+      } finally {
+        restore()
+      }
+    })
+
+    it('separates search queries from existing document vectors for identical text', async () => {
+      const { calls, restore } = installFetchMock()
+      try {
+        const text = 'identical input'
+        const document = makeVector(12)
+        const key = buildKey('vertex-embed', { model: 'text-multilingual-embedding-002', text })
+        cache.set(key, JSON.stringify(document))
+
+        const query = await embedText(text, 'RETRIEVAL_QUERY')
+        expect(query).toEqual(makeVector(0))
+        expect(await embedText(text, 'RETRIEVAL_QUERY')).toEqual(query)
+        expect(await embedText(text)).toEqual(document)
+        expect(calls).toHaveLength(1)
+        expect(calls[0].body.instances).toEqual([{ task_type: 'RETRIEVAL_QUERY', content: text }])
+        expect(cache.size).toBe(2)
       } finally {
         restore()
       }

@@ -13,15 +13,14 @@
  */
 
 import { Suspense } from 'react'
-import { format } from 'date-fns'
+import { todayISTKey } from '@/lib/build/derive'
+import { resolveLocation } from '@/lib/panchang/locations'
 import { PanchangClientView } from './components/PanchangClientView'
 import { readPanchangPageData } from '@/lib/kala/panchangPageData'
 import { requireActiveUserPage } from '@/lib/auth/active-user-page-guard'
 import type { SearchParams } from 'next/dist/server/request/search-params'
 
 // Default location: Bhubaneswar (per brief D1 decisions + query_panchanga.ts constants)
-const DEFAULT_LAT = 20.27
-const DEFAULT_LON = 85.84
 const DEFAULT_TZ = 330 // IST +05:30
 
 interface PanchangPageProps {
@@ -36,17 +35,19 @@ export default async function PanchangPage({ searchParams }: PanchangPageProps) 
   await requireActiveUserPage()
 
   const params = await searchParams
-  const today = format(new Date(), 'yyyy-MM-dd')
+  const today = todayISTKey()
 
   // Resolve date from URL (default: today)
   const dateParam = typeof params['d'] === 'string' ? params['d'] : today
   const date = /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : today
 
   // Resolve location from URL (default: Bhubaneswar)
-  const latParam = typeof params['lat'] === 'string' ? parseFloat(params['lat']) : DEFAULT_LAT
-  const lonParam = typeof params['lon'] === 'string' ? parseFloat(params['lon']) : DEFAULT_LON
-  const resolvedLat = isNaN(latParam) ? DEFAULT_LAT : latParam
-  const resolvedLon = isNaN(lonParam) ? DEFAULT_LON : lonParam
+  const query = new URLSearchParams()
+  for (const key of ['loc', 'lat', 'lon']) {
+    const value = params[key]
+    if (typeof value === 'string') query.set(key, value)
+  }
+  const { lat: resolvedLat, lon: resolvedLon } = resolveLocation(query)
 
   const initialData = await readPanchangPageData(date, resolvedLat, resolvedLon, DEFAULT_TZ)
 
