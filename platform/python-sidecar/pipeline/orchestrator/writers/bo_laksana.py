@@ -1462,8 +1462,7 @@ def _load_vichara_divergence_signals(
             "source_l1_asset": "ga_vichara",
             "source_subsystem": "structural",
             "signal_summary_text": " | ".join(summary_parts),
-            # Verbatim L1 value_text first (Narr audit PINS verbatim_first); when L1 carries no
-            # value_text the headline is composed from the two NOT NULL natural-key pieces only.
+            # Keep L1 value_text verbatim, falling back only to the two non-null natural keys.
             "signal_headline_text": value_text or f"{subj}: divergent varga ratification in {dom}",
             "classical_sources_jsonb": None,
             "varga_id": None,
@@ -1474,6 +1473,7 @@ def _load_vichara_divergence_signals(
                 "epistemic_tier": "documented_approximation",
                 "computation_vs_interpretation": "computation",
                 "source": "chart_vichara/varga_ratification_divergence",
+                "ranking_inputs": {"status": "separate_formula", "basis": "varga_ratification_divergence"},
             }),
             "salience_conditioned_by_jsonb": None,
             "signature_tier": None,   # assigned by _assign_tiers_by_percentile
@@ -3127,12 +3127,12 @@ def _build_navamsha_cross_check_signals(
         )
 
         epistemic_jsonb = json.dumps({
+            "ranking_inputs": {"status": "separate_formula", "basis": "navamsha_d9_cross_check"},
             "tradition_agreement_state": "single",
             "epistemic_tier": "documented_approximation",
             "computation_vs_interpretation": "computation",
         })
 
-        # Salience: base × minor house weight for house=1 default
         computed_salience = round(salience_base, 6)
 
         row: dict = {

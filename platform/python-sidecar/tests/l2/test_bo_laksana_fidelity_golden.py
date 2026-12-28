@@ -8,6 +8,8 @@ Expected sentences are hand-composed from the writer's templates and rules:
 """
 from __future__ import annotations
 
+import json
+
 from pipeline.orchestrator.writers import bo_laksana
 from pipeline.orchestrator.writers.bo_laksana import (
     _build_headline_text,
@@ -50,6 +52,10 @@ def test_bo_laksana_d9_cross_check_headline_summary_citation_golden(monkeypatch)
         {}, {}, {},
     )
     assert len(signals) == 1
+    assert json.loads(signals[0]["epistemic_jsonb"])["ranking_inputs"] == {
+        "status": "separate_formula", "basis": "navamsha_d9_cross_check",
+    }
+    assert signals[0]["computed_salience"] == 1.8
     built = {
         "signal_headline_text": signals[0]["signal_headline_text"],
         "signal_summary_text": signals[0]["signal_summary_text"],
