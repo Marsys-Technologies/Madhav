@@ -16,7 +16,7 @@ const report = {
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 function click(name: string) {
-  fireEvent.click(screen.getByRole('button', { name, exact: true }))
+  fireEvent.click(screen.getByRole('button', { name: label => label === name }))
 }
 
 function fill(label: string, value: string) {
