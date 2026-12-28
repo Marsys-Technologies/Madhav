@@ -255,6 +255,7 @@ this is RELEASED or expired.*
 
 | number | campaign | file | status |
 |---|---|---|---|
+| 1423 | Madhav consolidation / Codex | 1423_panchang_feed_tokens.sql | CLAIMED for protected release 2026-12-28 18:37 IST |
 | 1301 | AI CONSOLE / Codex | 1301_ai_console_catalog_refresh.sql | APPLIED — immutable main 411c0549195ec761303133c36900fc8a0b66b138, routine job 111027391523 log explicitly applied 2026-10-02T21:06:23Z; SHA256 5d010201d9c8eebe4476634cd2f2b5693e04b413440611ace62ddd93f8b4602f. Additive schema retained through web rollback; never edit this file. |
 | 1202 | OBSERVATORY / Codex | 1202_ai_metering_ledger.sql | CLAIMED — native-authorized Observatory metering release, pending protected PR and exact-set migration window |
 | 553–555 | SAMPŪRTI | Wave-0 migrations | MERGED to main (#1138) |
