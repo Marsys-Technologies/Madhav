@@ -356,7 +356,7 @@
   },
   "hashes": {
     "platform/python-sidecar/brahmagyan/verification_vocab.py": "59e824a770eb17afaba1f5de84653acdede1f204be00f153e982b11084c686ca",
-    "platform/python-sidecar/main.py": "1049cf20a868efcfcef8fb0b398f3a1f270fc9689da92b59d9e461150e2fffd6",
+    "platform/python-sidecar/main.py": "7f1fa382795566db55fe184184670edf24b2e8e87f1bc889a3979104447e25e0",
     "platform/python-sidecar/routers/parihara_evaluate.py": "badd271975f936cd9d16ccb0d9dbdbd37b2887a35b1b3c6e3506fa8feee4b60b",
     "platform/python-sidecar/services/ka_muhurta_seva/parihara_eval.py": "8b0a2520aa85c4aeaf1f4a37073b38ec412031681dcb5fad800110b0df42eb04",
     "platform/python-sidecar/services/kala_core/certification.py": "b9c1a7d73dd547af36f46fbb9991dc4c30f5e139645521f7c9051c507a60e01c",
