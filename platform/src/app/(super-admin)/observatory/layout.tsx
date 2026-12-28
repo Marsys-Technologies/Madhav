@@ -15,7 +15,7 @@ export default async function ObservatorySectionLayout({ children }: { children:
   const admin = ctx.profile.role === 'super_admin'
   return (
     <AppShell user={ctx.user} profile={ctx.profile} breadcrumb={admin
-      ? [{ label: 'Cockpit', href: '/cockpit' }, { label: 'Observatory', href: '/observatory', current: true }]
+      ? [{ label: 'Operations', href: '/admin' }, { label: 'Observatory', href: '/observatory', current: true }]
       : [{ label: 'Observatory', href: '/observatory', current: true }]}>
       <div className="min-h-full bg-[#0a0806] text-[#e8dfc9]" style={{ fontFamily: 'var(--font-sans), sans-serif' }}>
         {admin && <BuildHeader showAiConsole={getFlag('AI_CONSOLE_BYOK')} />}

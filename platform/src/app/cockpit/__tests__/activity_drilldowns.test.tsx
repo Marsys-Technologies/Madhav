@@ -14,10 +14,11 @@ vi.mock('@/lib/metering/types', async (importOriginal) => ({
   meteringEnabled: () => true,
 }))
 vi.mock('@/lib/auth/super-admin-page-guard', () => ({ requireSuperAdminPage: vi.fn() }))
-vi.mock('@/lib/build/dataSource', () => ({ fetchBuildState: vi.fn() }))
+vi.mock('@/lib/build/dataSource', () => ({ fetchBuildState: vi.fn(async () => null) }))
 vi.mock('@/lib/config', () => ({ getFlag: () => false }))
 
-import CockpitPage from '../page'
+vi.mock('@/components/build/RefreshButton', () => ({ RefreshButton: () => null }))
+import CockpitPage from '@/components/admin/AiToday'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -59,8 +60,8 @@ it.each([
     expect(Object.fromEntries(operator.params)).toEqual({ from, to })
   }
   expect(usageSummary).toHaveBeenCalledWith(expect.objectContaining({ from, to, view: 'summary' }), { ownerId: null })
-  const entry = screen.getByRole('link', { name: /Open Observatory/ })
-  expect(entry).toHaveTextContent('Starts with My activity')
+  const entry = screen.getByRole('link', { name: /My activity in Operations/ })
+  expect(entry).toHaveTextContent('My activity in Operations')
   const destination = new URL(entry.getAttribute('href')!, 'https://example.test')
   expect(destination.pathname).toBe('/admin/activity')
   expect(operatorActivityFilters(destination.searchParams, 'admin-1')).toMatchObject({

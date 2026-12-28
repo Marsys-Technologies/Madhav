@@ -44,7 +44,7 @@ it('keeps existing eligible controls for full chart access', async () => {
   render(<PratikrutiClient chartId="fictional-chart" canWrite />)
 
   expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: /expand/i })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /expand/i })).not.toBeInTheDocument()
 })
 
 it('distinguishes a failed read from an empty result and retries', async () => {
@@ -60,4 +60,22 @@ it('distinguishes a failed read from an empty result and retries', async () => {
   expect(await screen.findByText(/all caught up/i)).toBeInTheDocument()
   expect(screen.getByRole('region', { name: 'Learning activity' })).toHaveFocus()
   expect(request).toHaveBeenCalledTimes(2)
+})
+
+it('keeps a failed answer visible and removes a saved follow-up from both queues', async () => {
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({ ...fixture, open_windows: [{ ...fixture.open_windows[0], prediction_id: 'q1-followup' }] }))
+    .mockResolvedValueOnce(Response.json({}, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+  vi.stubGlobal('fetch', request)
+  render(<PratikrutiClient chartId="fictional-chart" canWrite />)
+  const button = await screen.findByRole('button', { name: /^Happened/ })
+  expect(screen.queryByText('Fictional prediction')).toBeNull()
+  await userEvent.click(button)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not save')
+  expect(screen.getByText('Fictional follow-up')).toBeVisible()
+  await userEvent.click(button)
+  expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({ action: 'answer_followup', outcome: 'happened', prediction_id: 'q1-followup' })
+  expect(screen.queryByText('Fictional follow-up')).toBeNull()
+  expect(screen.queryByText('Fictional prediction')).toBeNull()
 })

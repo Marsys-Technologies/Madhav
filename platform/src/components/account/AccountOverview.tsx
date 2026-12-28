@@ -12,7 +12,7 @@ const destinations = [
   [
     "Surakṣā",
     "Security",
-    "Change your password; sign out of all sessions.",
+    "Change your password or sign out of all sessions.",
     "security",
   ],
   [
@@ -24,11 +24,11 @@ const destinations = [
   [
     "Niyantraṇa Kakṣa",
     "AI Cockpit",
-    "AI Console, AI Personas, My Observatory and Consumption.",
+    "AI Console, AI Personas, Usage & costs.",
     "ai-cockpit",
   ],
 ] as const;
-export function AccountOverview({ profile }: { profile: AccountProfile }) {
+export function AccountOverview({ profile, consoleEnabled = false }: { profile: AccountProfile; consoleEnabled?: boolean }) {
   return (
     <>
       <AccountHeading name="account" />
@@ -62,7 +62,9 @@ export function AccountOverview({ profile }: { profile: AccountProfile }) {
               <ArrowUpRight size={17} aria-hidden="true" />
             </div>
             <h2>{en}</h2>
-            <p className="j1-note">{description}</p>
+            <p className="j1-note">{suffix === "ai-cockpit" && !consoleEnabled
+              ? "AI Personas, Usage & costs."
+              : description}</p>
           </Link>
         ))}
       </div>

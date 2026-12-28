@@ -46,7 +46,7 @@
   color: var(--folio-action);
   border-bottom: 2px solid transparent;
 }
-.j5-tabs a[aria-current="page"] {
+.j5-tabs a[aria-current] {
   background: var(--folio-selected);
   border-color: var(--folio-action);
   color: var(--folio-action);
@@ -452,7 +452,7 @@
   white-space: normal;
 }
 
-.j5-personal .j5-tabs a[aria-current="page"] {
+.j5-personal .j5-tabs a[aria-current] {
   color: var(--folio-action);
 }
 

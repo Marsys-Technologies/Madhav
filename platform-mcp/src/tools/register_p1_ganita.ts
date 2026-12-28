@@ -51,25 +51,26 @@ function normalizeAyanamsha(id?: string): string {
   return resolveChartFactsAyanamsha(id)
 }
 
-/**
- * `phala_rectification_best` (best_lel_fit_score, confidence_*, win_margin, competing_candidates) is
- * a CHART-LEVEL row built as a mean over all five ayanamshas (ph_rectification/engine.py), NOT a
- * Lahiri-only value, even when the candidate list above it is filtered to the primary. Say so in
- * the payload (SS N-343: derived tables are labelled "consensus over five ayanamshas"; the build-side
- * fix is the Kala campaign's).
- */
-function withRectificationBestLabel(data: unknown): unknown {
-  if (data === null || typeof data !== 'object' || Array.isArray(data)) return data
-  const rec = data as Record<string, unknown>
-  // The platform handler stamps these too (same wording); the wrapper guarantees them even when an
-  // older platform build answers.
+// An earlier platform may still serve pooled estimates. Fail closed across versions.
+function structuralScan(data: unknown, chart_id: string) {
+  const row = z.object({
+    id: z.string(), candidate_birth_date: z.string(), candidate_birth_utc: z.string(),
+    offset_minutes: z.number(), ayanamsha_id: z.string(), lagna_sign: z.string(),
+    lagna_longitude_deg: z.number(), lagna_degree_in_sign: z.number(),
+    lagna_stable: z.boolean(), scored_date: z.string(),
+  })
+  const scan = z.object({
+    chart_id: z.literal(chart_id), method: z.literal('sign_stability_only'),
+    ayanamsha_id: z.string().nullable(), candidates_basis: z.string(),
+    candidates: z.array(row).max(50), total_matching: z.number().int().nonnegative(),
+    more_available: z.boolean(),
+  }).safeParse(data)
   return {
-    ...rec,
-    best_candidate_basis: rec['best_candidate_basis'] ?? 'consensus over five ayanamshas',
-    best_candidate_basis_note: rec['best_candidate_basis_note'] ??
-      'best_lel_fit_score, confidence_low/high, win_margin and competing_candidates are chart-level ' +
-      'values pooled over all five ayanamshas, not the Lahiri-only reading; `candidates` follows ' +
-      'the requested ayanamsha_id (default lahiri_chitrapaksha).',
+    ...(scan.success ? scan.data : { chart_id, candidates: [] }),
+    count: scan.success ? scan.data.candidates.length : 0,
+    status: scan.success && scan.data.total_matching ? 'not_estimated' : 'unavailable',
+    freshness: 'unverified', non_discriminating: true, load_bearing: false,
+    note: 'Sign stability only. Birth time is not estimated. Recorded time unchanged.',
   }
 }
 
@@ -1208,13 +1209,8 @@ export function registerP1GanitaTools(server: McpServer, principal: Principal): 
   // ── 8. phala_rectification_get ────────────────────────────────────────────
   server.tool(
     'phala_rectification_get',
-    'Retrieve birth-time rectification analysis for a chart (L4 Phala). ' +
-    'Returns candidate birth times with plausibility scores, the rectification methodology applied ' +
-    '(event-based Tattva Shodhana, Nadi-style rising sign confirmation, Shadbala consistency check), ' +
-    'and which Life Event Log entries anchor each candidate time. ' +
-    'Use when birth time accuracy is in question before committing to chart interpretation. ' +
-    "The candidate list is the primary 'lahiri_chitrapaksha' reading by default (ayanamsha_id 'all' = raw " +
-    'five-ayanamsha list); the chart-level best-offset values are labelled "consensus over five ayanamshas".',
+    'Sign stability only. No birth-time estimate or event rating. ' +
+    'Default lahiri_chitrapaksha. Pass "all" for all five conventions.',
     {
       chart_id: z.string().uuid().describe('Chart UUID. Required.'),
       ayanamsha_id: z.string().optional().describe(
@@ -1238,7 +1234,7 @@ export function registerP1GanitaTools(server: McpServer, principal: Principal): 
           ayanamsha_id: normalizeAyanamsha(ayanamsha_id),
           top_k: top_k ?? 50, offset: offset ?? 0,
         }, principal)
-        return dualOutput(envelope(withRectificationBestLabel(data), 'phala_rectification_get'))
+        return dualOutput(envelope(structuralScan(data, chart_id), 'phala_rectification_get'))
       } catch (err) {
         return errorOutput('phala_rectification_get', String(err), { chart_id })
       }

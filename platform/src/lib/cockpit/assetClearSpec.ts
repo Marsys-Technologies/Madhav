@@ -241,7 +241,7 @@ export const EXPLICIT_CLEAR_OPS: Record<string, ClearOp[] | null> = {
   // ph_rectification writes phala_rectification (185 rows) + phala_rectification_best
   // (1 row). phala_rectification_best has an FK to phala_rectification — delete child first.
   ph_rectification: [
-    { sql: 'DELETE FROM phala_rectification_best WHERE chart_id = $1' },
+    { sql: 'DELETE FROM phala_rectification_best WHERE chart_id = $1 AND public.phala_review_ready($1) = $1' },
     { sql: 'DELETE FROM phala_rectification WHERE chart_id = $1' },
   ],
 

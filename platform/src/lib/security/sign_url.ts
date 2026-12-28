@@ -9,7 +9,7 @@
  *
  * Token format: base64url(payload_json) + "." + hex(HMAC-SHA256)
  *
- * The HMAC secret is read from SESSION_SECRET or HMAC_SECRET env var.
+ * Use the dedicated feed signing key. Legacy development setups can still supply SESSION_SECRET or HMAC_SECRET.
  * Per-user revocation is implemented via a revocation list stored in the
  * database (panchang_feed_revocations table); see verifyFeedToken for details.
  *
@@ -22,7 +22,7 @@ import { safeEqual } from '@/lib/security/safe_equal'
 // ── Secret resolution ─────────────────────────────────────────────────────────
 
 function getSecret(): string {
-  const secret = process.env.SESSION_SECRET ?? process.env.HMAC_SECRET ?? ''
+  const secret = process.env.PANCHANG_FEED_SIGNING_KEY ?? process.env.SESSION_SECRET ?? process.env.HMAC_SECRET ?? ''
   if (!secret) {
     throw new Error(
       '[sign_url] SESSION_SECRET or HMAC_SECRET must be set in environment. ' +

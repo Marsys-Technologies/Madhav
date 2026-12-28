@@ -61,7 +61,18 @@ describe('ChartActionsMenu', () => {
     render(<ChartActionsMenu {...BASE} canShare isSuperAdmin />)
     open()
     expect(screen.getByRole('link', { name: /sharing/i })).toHaveAttribute('href', '/clients/c1/edit#sharing')
-    expect(screen.getByRole('link', { name: /audit/i })).toHaveAttribute('href', '/admin?tab=audit')
+    expect(screen.getByRole('link', { name: /administration audit log/i })).toHaveAttribute('href', '/admin?tab=audit')
+  })
+
+  it('keeps the disclosure open during internal focus and closes on tabbing away', () => {
+    render(<><ChartActionsMenu {...BASE} /><button>Next</button></>)
+    open()
+    const trigger = screen.getByRole('button', { name: /chart actions/i })
+    const edit = screen.getByRole('link', { name: /edit chart details/i })
+    fireEvent.blur(trigger, { relatedTarget: edit })
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.blur(edit, { relatedTarget: screen.getByRole('button', { name: 'Next' }) })
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('Escape closes the menu and returns focus to the trigger', () => {

@@ -48,12 +48,14 @@ describeIf('WP-1.5 F-DATE-TZ — query_dasha_dossier (kala_avadhi period_start/e
 })
 
 describeIf('WP-1.5 F-DATE-TZ — query_temporal_view (kala_darshana windows)', () => {
-  it('peak_date/window_start/window_end are bare calendar dates', async () => {
+  it.each([NATIVE, ABHINANDAN])('[%s] peak_date/window_start/window_end are bare calendar dates', async chart_id => {
     const { queryTemporalViewCapability } = await import('./query_temporal_view')
     const h = queryTemporalViewCapability.handler as Handler
-    const res = await h({ chart_id: NATIVE, limit: 50 })
+    const res = await h({ chart_id, limit: 50 })
+    expect(res.is_error).toBe(false)
     const rows = (res.content['rows'] as Array<Record<string, unknown>>) ?? []
-    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.length, 'No served kala_darshana windows for this chart').toBeGreaterThan(0)
+    expect(rows.some(r => r['peak_date'] && r['window_start'] && r['window_end'])).toBe(true)
     assertBareDates(rows, ['peak_date', 'window_start', 'window_end'])
   })
 })
@@ -94,10 +96,13 @@ describeIf('WP-1.5 — call_priority_ranking column fix (previously errored on a
   it('runs without a SQL error and returns bare activation dates', async () => {
     const mod = await import('./call_service_wrappers')
     const h = mod.callPriorityRankingCapability.handler as Handler
-    // Widen window to capture Abhinandan's dated activation rows.
-    const res = await h({ chart_id: ABHINANDAN, date_from: '1900-01-01', date_to: '2100-01-01', top_k: 20 })
-    expect(res.is_error).toBeFalsy()
+    // Tulana compares every window pair. Exercise both the real service and the
+    // scalar SQL on a populated month instead of materializing a lifetime of pairs.
+    const res = await h({ chart_id: ABHINANDAN, date_from: '1985-03-01', date_to: '1985-04-01', top_k: 20 })
+    expect(res.is_error, String(res.content['error'] ?? '')).toBe(false)
+    expect((res.content['ordered_windows'] as string[]).length).toBeGreaterThan(0)
     const rows = (res.content['ranked_signals'] as Array<Record<string, unknown>>) ?? []
-    if (rows.length > 0) assertBareDates(rows, ['window_start', 'window_end'])
+    expect(rows.length).toBeGreaterThan(0)
+    assertBareDates(rows, ['window_start', 'window_end'])
   })
 })

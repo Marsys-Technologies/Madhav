@@ -259,7 +259,10 @@ describe('get_dashas build-pinned cursor pagination', () => {
   })
 
   it('discloses unresolved_assets and withheld_builds in natal_condition_cause when receipts are withheld', async () => {
-    const row = { ...dasha('a'), lord_graha: 'Venus' }
+    const row = {
+      ...dasha('a'), lord_graha: 'Venus', level_n: 1, end_date: '2019-12-31',
+      citation_ref: 'citation', verification_pass_status: 'single', lord_natal_sign: 'Libra',
+    }
     queryMock.mockImplementation((sql: string) => {
       if (typeof sql !== 'string') return Promise.resolve({ rows: [] })
       if (sql.includes('replacement_fence AS')) {
@@ -307,6 +310,22 @@ describe('get_dashas build-pinned cursor pagination', () => {
     expect((result as { judgment_flags?: Array<{ code: string }> }).judgment_flags?.some(
       (f) => f.code === 'served_generation_unresolved_assets',
     )).toBe(true)
+
+    const point = { chart_id: CHART_ID, system: 'vimshottari', level: 1, as_of_date: '2001-01-01' }
+    const card = await getDashasCapability.handler(point, undefined)
+    expect(card.content).toMatchObject({
+      build_id: 'build-a', natal_condition_provenance: 'unavailable:no_served_generation',
+      more_available: false, next_page_cursor: null,
+      rows: [{ dasha_row_id: 'a', lord_graha: 'Venus', citation_ref: 'citation', verification_pass_status: 'single',
+        lord_natal_dignity_d1: null, lord_natal_shadbala_total: null }],
+    })
+    expect(card).toMatchObject({ judgment_flags: expect.arrayContaining([expect.objectContaining({
+      code: 'served_generation_unresolved_assets', detail: expect.stringContaining('ga_tajaka (receipt_not_fresh)'),
+    })]) })
+    const full = await getDashasCapability.handler({ ...point, fields: 'all' }, undefined)
+    expect(full.content).toMatchObject({
+      natal_condition_cause: content['natal_condition_cause'], rows: [{ lord_natal_sign: 'Libra' }],
+    })
   })
 
   it('discloses (never silently claims re-derived) when served-generation resolution itself throws', async () => {

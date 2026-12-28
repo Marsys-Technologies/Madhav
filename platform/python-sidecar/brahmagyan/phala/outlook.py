@@ -170,71 +170,24 @@ def _fetch_mitigations(
 
 
 def _fetch_rectification(chart_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    """
-    Fetch rectification result from PH-4-3 (phala.rectification engine).
-
-    Returns (rectification_dict, provenance_envelope).
-    On error returns ({error: ...}, {error: ...}).
-    """
+    """Read only structural availability. Never forward stale RPC output."""
+    prov = {"source": "phala.rectification", "asset": "PH-4-3", "freshness": "unverified"}
+    count = None
     try:
-        # PH-4-3 uses its own DB query via psycopg2/pg
         import psycopg2
-        import psycopg2.extras
-
-        db_url = _get_db_url()
-        conn = psycopg2.connect(db_url)
-        try:
-            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-                cur.execute(
-                    "SELECT phala_get_rectification(%s::UUID)",
-                    [chart_id],
-                )
-                row = cur.fetchone()
-                raw = None
-                if row:
-                    # column name is the function name
-                    col_name = list(row.keys())[0]
-                    raw = row[col_name]
-        finally:
-            conn.close()
-
-        if not raw:
-            return (
-                {
-                    "chart_id": chart_id,
-                    "best_candidate_time": None,
-                    "confidence": None,
-                    "train_score": None,
-                    "test_score": None,
-                    "candidate_count": 0,
-                    # B.3 mandate: source_citation must be non-null; use a
-                    # placeholder that identifies the provenance gap explicitly.
-                    "source_citation": (
-                        "FORENSIC v8.0 §5.1 + LEL v1.7 "
-                        "(no candidates seeded — run PH-4-3 seeder first)"
-                    ),
-                    "status": "no_candidates — run PH-4-3 seeder first",
-                },
-                {"source": "phala.rectification", "asset": "PH-4-3"},
-            )
-
-        # raw is a dict (psycopg2 returns the JSONB as a Python dict)
-        rectification = dict(raw) if isinstance(raw, dict) else {"raw": raw}
-        prov = rectification.pop("provenance_envelope", {
-            "source": "phala.rectification",
-            "asset": "PH-4-3",
-        })
-        return rectification, prov
-
-    except Exception as exc:
-        logger.warning("PH-4-5: PH-4-3 fetch failed: %s", exc)
-        error_dict: dict[str, Any] = {
-            "chart_id": chart_id,
-            "best_candidate_time": None,
-            "confidence": None,
-            "error": str(exc),
-        }
-        return error_dict, {"error": str(exc), "source": "phala.rectification"}
+        from contextlib import closing
+        with closing(psycopg2.connect(_get_db_url())) as conn, conn.cursor() as cur:
+            cur.execute("SELECT phala_get_rectification(%s::uuid)", [chart_id])
+            raw = cur.fetchone()[0]
+            if (isinstance(raw, dict) and str(raw.get("chart_id")) == str(chart_id)
+                    and raw.get("status") in ("not_estimated", "unavailable")
+                    and type(raw.get("candidate_count")) is int and raw["candidate_count"] >= 0):
+                count = raw["candidate_count"]
+    except Exception:
+        logger.warning("PH-4-3 structural availability unavailable")
+    return {"chart_id": chart_id, "status": "not_estimated" if count else "unavailable",
+            "candidate_count": count, "load_bearing": False,
+            "best_candidate_time": None, "confidence": None}, prov
 
 
 def _fetch_auspicious_windows(

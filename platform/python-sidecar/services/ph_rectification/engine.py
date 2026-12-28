@@ -1,68 +1,5 @@
-"""
-ph_rectification engine — birth-time rectification via PyJHora ascendant scan vs LEL events.
-
-DB-free scoring logic (no psycopg2, no I/O). The writer wires this into the
-orchestrator transaction; this module is pure computation and is unit-tested in
-isolation.
-
-LEAKAGE-FIREWALL: events post-2020 or late-disclosed (the M5-A-S1 enrichment
-batch added in LEL v1.7, 2026-05-13) are EXCLUDED from training; they are held
-out for out-of-sample validation only. The embedded TRAINING_EVENTS list below
-is already firewalled at authoring time — every event is pre-2020, exact or
-month-exact, and is NOT one of the v1.7 enrichment ids. _firewall_filter()
-re-asserts the gate defensively so a future edit that smuggles a post-2020 or
-enrichment event in cannot leak.
-
-Scoring: for each candidate birth time, compute the ascendant per ayanamsha and
-score against training LEL events by checking:
-  (1) Lagna-sign stability — the recorded-time sign must hold across all 5
-       ayanamshas (hard filter). FORENSIC confirms Aries at 10:43 across all 5
-       ayanamshas; the engine compares each candidate to the recorded-time sign
-       (offset 0) rather than hardcoding a sign name, so it stays correct under
-       any ascendant-engine convention. See README note in ph_rectification.
-  (2) Lagna-degree fit — degrees consistent with the native's documented
-       temperament; sub-degree discrimination requires life-event alignment from
-       the dasha lords (handled by (3)).
-  (3) Dasha-lord match — for each LEL training event with a known Vimshottari
-       maha-dasha lord, check whether that lord's natal-house position FROM THE
-       CANDIDATE LAGNA is a classical significator house for the event domain
-       (career event → 10th/6th lords; marriage → 7th; loss → 8th; etc.).
-
-D43 NO-AUTO-OVERRIDE: this engine NEVER mutates a chart. auto_action is always
-'stage_for_review'. The canonical chart 482012f1 is never auto-revised.
-
-## Sign-level scan vs. full D41 whole-instrument scoring
-The current implementation is a SIGN-LEVEL scan: within the ±90-minute window, the
-lagna sign typically stays constant (all stable candidates share the same lagna sign
-and therefore the same whole-sign house placements for dasha lords). This makes
-lel_fit_score uniform across stable candidates within a given offset window's lagna
-sign — deliberately so, since the sign is what the whole-sign house count keys off.
-
-BOUNDED EXTENSION (BA Phase 2.5 Phase 3, J7): `_score_dasha_match` now ALSO checks
-the ANTAR-DASHA (AD) lord active on each training event's date, in addition to the
-maha-dasha (MD) lord it already checked. The AD lord is derived deterministically
-via `_antar_dasha_lord()` from the documented MD start/end boundaries (Saturn
-1991-08-19->2010-08-18, Mercury 2010-08-18->2027-08-18) using the fixed classical
-Vimshottari sequence + proportional-years rule (AD span = MD span * lord_years/120,
-AD sequence starts at the MD lord and cycles through the standard 9-graha order).
-This is a closed-form classical computation — no new dates or lords are invented,
-only the two already-documented MD boundaries are used. A training event whose AD
-lord ALSO lands in a domain-significator house (from the candidate lagna) now scores
-as a stronger match ("double match": MD-only=1, MD+AD=2) than an MD-only match. AD
-lord resolution to a scoreable house is possible only for AD lords with a known
-natal sign (Saturn, Mercury, Sun — Sun=Capricorn is one of the CLAUDE.md §B FORENSIC
-hard anchors, not fabricated); other AD lords (Ketu/Venus/Moon/Mars/Rahu/Jupiter)
-have no documented natal sign in this DB-free module and correctly contribute no
-bonus rather than a guessed one.
-
-This extension genuinely discriminates within the previously-uniform "lagna sign
-stable" bucket (candidates that share a lagna sign no longer necessarily share a
-score, because MD+AD double-matches now outscore MD-only matches for events whose
-AD lord differs by domain fit). It does NOT change the underlying sign-level
-architecture: full D41 whole-instrument scoring (bhava cusps, navamsa placements,
-sub-degree house cusps) still requires real ephemeris-backed computation and
-remains a FUTURE layer. Appending further sub-degree logic still only requires
-extending `_score_dasha_match` / `_antar_dasha_lord`.
+"""Legacy sign stability grid. No offset is identifiable within a stable sign.
+The historical match counter is retained for offline regression checks only.
 """
 from __future__ import annotations
 
@@ -210,9 +147,9 @@ def domain_significator_houses(domain: str) -> tuple[int, ...]:
     if "+" in domain:
         houses: set[int] = set()
         for part in domain.split("+"):
-            houses.update(_DOMAIN_HOUSES.get(part.strip(), ()))
+            houses.update(domain_significator_houses(part.strip()))
         return tuple(sorted(houses))
-    return _DOMAIN_HOUSES.get(domain, ())
+    return _DOMAIN_HOUSES.get(domain.partition("/")[0].strip().lower(), ())
 
 
 def _firewall_filter(events: tuple[TrainingEvent, ...]) -> list[TrainingEvent]:
@@ -346,8 +283,7 @@ def _house_of_lord_from_lagna(
     dasha_lord_natal_sign_index: Optional[dict[str, int]] = None,
 ) -> Optional[int]:
     """Whole-sign house (1..12) occupied by a dasha lord, counted from lagna."""
-    lord_signs = dasha_lord_natal_sign_index if dasha_lord_natal_sign_index is not None \
-        else _DASHA_LORD_NATAL_SIGN_INDEX
+    lord_signs = dasha_lord_natal_sign_index or {}
     g = lord_signs.get(lord)
     if g is None:
         return None
@@ -447,9 +383,10 @@ def score_candidate(
     A candidate is lagna_stable only if its sign matches the reference sign for
     EVERY ayanamsha. Returns one RectificationCandidate per ayanamsha.
     """
-    if training_events is None:
-        training_events = _firewall_filter(TRAINING_EVENTS)
-    base_utc = recorded_birth_utc if recorded_birth_utc is not None else RECORDED_BIRTH_UTC
+    if recorded_birth_utc is None or recorded_birth_utc.utcoffset() != timedelta(0):
+        raise ValueError("Explicit UTC time required")
+    training_events = _firewall_filter(tuple(training_events or ()))
+    base_utc = recorded_birth_utc
 
     cand_birth = base_utc + timedelta(minutes=offset_minutes)
     per_ayan: dict[str, dict] = {}
@@ -498,22 +435,14 @@ def run_rectification(
 ) -> list[RectificationCandidate]:
     """Generate and score all 37 candidates across all 5 ayanamshas.
 
-    recorded_birth_utc: the chart's birth time in UTC; if None, falls back to
-    the module-level RECORDED_BIRTH_UTC constant (native Abhisek Mohanty).
-    Always pass this from ctx.config['birth_params'] for non-native charts.
-
-    JL-017 (CONTAMINATION-CLASS): training_events/dasha_lord_natal_sign_index
-    default to the native's own embedded TRAINING_EVENTS/_DASHA_LORD_NATAL_SIGN_INDEX
-    ONLY for backward compatibility of direct callers (e.g. tests); the writer
-    MUST pass explicit chart-scoped values (or refuse to score) for any chart
-    other than the native's own chart — never let another chart silently inherit
-    the native's life events / natal dasha-lord positions.
+    An explicit UTC time is mandatory. Omitted event and placement inputs
+    are empty. Historical regression fixtures must be passed explicitly.
 
     Returns a flat list of RectificationCandidate (37 * 5 = 185 rows).
     """
     # Reference signs from the recorded time (offset 0).
     reference_signs = {ay: ascendant_fn(0, ay)["sign"] for ay in AYANAMSHAS}
-    training = _firewall_filter(training_events if training_events is not None else TRAINING_EVENTS)
+    training = _firewall_filter(tuple(training_events or ()))
 
     results: list[RectificationCandidate] = []
     for off in build_candidate_offsets():
@@ -526,103 +455,26 @@ def run_rectification(
     return results
 
 
-def _confidence_label(win_margin: float) -> str:
-    if win_margin >= 0.10:
-        return "decisive"
-    if win_margin >= 0.05:
-        return "probable"
-    return "unresolved"
-
-
 def select_best(
     candidates: list[RectificationCandidate],
     training_events: Optional[list[TrainingEvent]] = None,
 ) -> BestRectification:
-    """Pick the best candidate offset.
-
-    A candidate's offset score is the mean lel_fit_score across its ayanamshas
-    (only stable candidates carry a score). Sort by score DESC, lagna_stable DESC.
-    win_margin is the gap between the best offset's score and the second-best.
-
-    training_events must be the SAME list passed to run_rectification() for these
-    candidates — this only affects the reported lel_training_events/firewall_note
-    metadata (candidates already carry their own lel_fit_score/lel_events_tested
-    from scoring); defaults to the native's TRAINING_EVENTS for backward
-    compatibility of direct callers.
-    """
-    training = _firewall_filter(training_events if training_events is not None else TRAINING_EVENTS)
-    n_training = len(training)
+    """Compatibility summary. Neither a tie nor a sole survivor estimates time."""
     firewall_note = (
-        f"LEAKAGE-FIREWALL: {n_training} training events (all pre-2020-01-01, "
-        f"exact/month-exact, none from LEL v1.7 M5-A-S1 enrichment). Post-2020 + "
-        f"enrichment events held out for out-of-sample validation."
+        f"Sign stability only across {len(candidates)} samples. Birth time not estimated."
     )
-
-    # Aggregate per offset.
-    by_offset: dict[int, list[RectificationCandidate]] = {}
-    for c in candidates:
-        by_offset.setdefault(c.offset_minutes, []).append(c)
-
-    scored: list[tuple[float, bool, int, list[RectificationCandidate]]] = []
-    for off, group in by_offset.items():
-        stable = all(c.lagna_stable for c in group)
-        fits = [c.lel_fit_score for c in group if c.lel_fit_score is not None]
-        score = sum(fits) / len(fits) if fits else 0.0
-        scored.append((score, stable, off, group))
-
-    if not scored:
-        return BestRectification(
-            best_candidate=None, candidate_birth_utc=None, offset_minutes=None,
-            best_lagna_sign=None, best_lagna_longitude=None, best_lel_fit_score=None,
-            confidence_low=None, confidence_high=None, confidence_label="unresolved",
-            win_margin=None, competing_candidates=[], lel_training_events=n_training,
-            lel_training_matched=None, leakage_firewall_note=firewall_note,
-        )
-
-    # Sort: score DESC, stable DESC, |offset| ASC (prefer closest to recorded).
-    scored.sort(key=lambda t: (-t[0], not t[1], abs(t[2])))
-    best_score, best_stable, best_off, best_group = scored[0]
-    second_score = scored[1][0] if len(scored) > 1 else 0.0
-    win_margin = round(best_score - second_score, 4)
-
-    # Representative ayanamsha for the best offset = lahiri (FORENSIC primary).
-    rep = next((c for c in best_group if c.ayanamsha_id == "lahiri"), best_group[0])
-
-    conf_low = round(best_score - (1.0 - best_score) * 0.2, 4)
-    conf_high = round(best_score + (1.0 - best_score) * 0.2, 4)
-    label = _confidence_label(win_margin)
-
-    competing = [
-        {
-            "offset_minutes": off,
-            "mean_lel_fit_score": round(score, 4),
-            "lagna_stable": stable,
-            "lagna_sign": next(
-                (c.lagna_sign for c in grp if c.ayanamsha_id == "lahiri"),
-                grp[0].lagna_sign,
-            ),
-        }
-        for (score, stable, off, grp) in scored[:3]
-    ]
-
-    if AUTO_ACTION != "stage_for_review":
-        raise RuntimeError(
-            f"D43 gate violation: auto_action must be 'stage_for_review', got {AUTO_ACTION!r}"
-        )
-
+    firewall_note = (
+        f"Sign stability only across {len(candidates)} samples. Birth time not estimated."
+    )
+    firewall_note = (
+        f"Sign stability only across {len(candidates)} samples. Birth time not estimated."
+    )
     return BestRectification(
-        best_candidate=rep,
-        candidate_birth_utc=rep.candidate_birth_utc,
-        offset_minutes=best_off,
-        best_lagna_sign=rep.lagna_sign,
-        best_lagna_longitude=rep.lagna_longitude_deg,
-        best_lel_fit_score=round(best_score, 4),
-        confidence_low=conf_low,
-        confidence_high=conf_high,
-        confidence_label=label,
-        win_margin=win_margin,
-        competing_candidates=competing,
-        lel_training_events=n_training,
-        lel_training_matched=rep.lel_events_matched,
+        best_candidate=None, candidate_birth_utc=None, offset_minutes=None,
+        best_lagna_sign=None, best_lagna_longitude=None, best_lel_fit_score=None,
+        confidence_low=None, confidence_high=None, confidence_label="unresolved",
+        win_margin=None, competing_candidates=[],
+        lel_training_events=len(_firewall_filter(tuple(training_events or ()))),
+        lel_training_matched=None,
         leakage_firewall_note=firewall_note,
     )

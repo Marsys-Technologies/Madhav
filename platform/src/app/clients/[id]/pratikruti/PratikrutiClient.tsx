@@ -71,16 +71,19 @@ function AskCard({
   onDone?: (predictionId: string) => void
 }) {
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [done, setDone] = useState(false)
 
   async function tap(outcome: AdjOutcome) {
     if (!onDone || busy || done) return
+    setFailed(false)
     setBusy(true)
     try {
       await postLearning(chartId, { action: 'adjudicate', prediction_id: item.prediction_id, outcome })
       setDone(true)
       onDone(item.prediction_id)
     } catch {
+      setFailed(true)
       setBusy(false)
     }
   }
@@ -89,6 +92,7 @@ function AskCard({
 
   return (
     <div className="rounded-lg border border-border bg-card p-4 space-y-3">
+      {failed && <p role="alert">Could not save this decision. Reload to check the latest record before retrying.</p>}
       <div className="flex items-start justify-between gap-2">
         <div>
           <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
@@ -278,20 +282,23 @@ function FollowUpCard({
   onDone?: (predictionId: string) => void
 }) {
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [done, setDone] = useState(false)
 
   async function tap(outcome: AdjOutcome) {
     if (!onDone || busy || done) return
+    setFailed(false)
     setBusy(true)
     try {
       await postLearning(chartId, {
-        action: 'adjudicate',
+        action: 'answer_followup',
         prediction_id: item.prediction_id,
         outcome,
       })
       setDone(true)
       onDone(item.prediction_id)
     } catch {
+      setFailed(true)
       setBusy(false)
     }
   }
@@ -300,6 +307,7 @@ function FollowUpCard({
 
   return (
     <div className="rounded-lg border border-amber-200 bg-amber-50/40 dark:border-amber-900/30 dark:bg-amber-950/20 p-4 space-y-3">
+      {failed && <p role="alert">Could not save this decision. Reload to check the latest record before retrying.</p>}
       <div>
         <span className="text-xs font-medium text-amber-700 dark:text-amber-400 uppercase tracking-wide">
           Follow-up due · {item.fructification_date} · {item.domain}
@@ -342,16 +350,19 @@ function CoSignCard({
   onDone?: (snapshotId: string) => void
 }) {
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [done, setDone] = useState(false)
 
   async function act(cosignAction: CoSignAction) {
     if (!onDone || busy || done) return
+    setFailed(false)
     setBusy(true)
     try {
       await postLearning(chartId, { action: 'cosign', snapshot_id: item.snapshot_id, cosign_action: cosignAction })
       setDone(true)
       onDone(item.snapshot_id)
     } catch {
+      setFailed(true)
       setBusy(false)
     }
   }
@@ -362,6 +373,7 @@ function CoSignCard({
 
   return (
     <div className="rounded-lg border border-border bg-card p-4 space-y-3">
+      {failed && <p role="alert">Could not save this decision. Reload to check the latest record before retrying.</p>}
       <div>
         <span className="text-xs text-muted-foreground font-medium uppercase tracking-wide">
           Proposed snapshot · {item.formula_version} · {item.created_at.slice(0, 10)}
@@ -370,6 +382,7 @@ function CoSignCard({
           {Array.isArray(cells) ? cells.length : 0} signal families · Key-2 pending sign-off
         </p>
       </div>
+      {onDone && <p className="j1-note">Approval publishes this calibration for the chart. Revoking withdraws the proposal.</p>}
       {onDone && (
         <div className="flex flex-wrap gap-2">
           <button
@@ -397,6 +410,7 @@ function CoSignCard({
 // ── Step 5: Resonance Feedback (QUARANTINED) ──────────────────────────────────
 
 function ResonanceFeedback({ chartId }: { chartId: string }) {
+  const [feedback, setFeedback] = useState('')
   const [signalRef, setSignalRef] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -410,6 +424,9 @@ function ResonanceFeedback({ chartId }: { chartId: string }) {
         resonance,
       })
       setSignalRef('')
+      setFeedback('Feedback saved.')
+    } catch {
+      setFeedback('Feedback could not be saved. Please try again.')
     } finally {
       setBusy(false)
     }
@@ -420,24 +437,25 @@ function ResonanceFeedback({ chartId }: { chartId: string }) {
       <div>
         <h3 className="text-sm font-medium text-foreground">Resonance Feedback</h3>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          Stored for presentation emphasis only — no path to predictive weights.{' '}
-          <span className="font-medium text-muted-foreground">[QUARANTINED]</span>
+          Optional feedback changes presentation emphasis only. It does not change predictions.
         </p>
       </div>
-      <div className="flex gap-2 items-center">
+      {feedback && <p role="status">{feedback}</p>}
+      <div className="grid grid-cols-2 items-center gap-2 sm:flex">
         <input
           type="text"
-          placeholder="Signal ref (e.g. MSR-042)"
+          aria-label="Signal reference"
+          placeholder="Signal reference (e.g. MSR-042)"
           value={signalRef}
           onChange={e => setSignalRef(e.target.value)}
-          className="flex-1 rounded-md border border-input bg-background px-2.5 py-1.5
+          className="col-span-2 min-h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 py-1.5
                      text-xs text-foreground placeholder:text-muted-foreground
                      focus:outline-none focus:ring-1 focus:ring-ring"
         />
         <button
           disabled={busy || !signalRef.trim()}
           onClick={() => tap('resonates')}
-          className="rounded-md border border-border px-3 py-1.5 text-xs text-foreground
+          className="min-h-11 rounded-md border border-border px-3 py-1.5 text-xs text-foreground
                      hover:bg-accent disabled:opacity-40 transition-colors"
         >
           Resonates
@@ -445,10 +463,10 @@ function ResonanceFeedback({ chartId }: { chartId: string }) {
         <button
           disabled={busy || !signalRef.trim()}
           onClick={() => tap('doesnt_resonate')}
-          className="rounded-md border border-border px-3 py-1.5 text-xs text-foreground
+          className="min-h-11 rounded-md border border-border px-3 py-1.5 text-xs text-foreground
                      hover:bg-accent disabled:opacity-40 transition-colors"
         >
-          Doesn&apos;t
+          Doesn&apos;t resonate
         </button>
       </div>
     </div>
@@ -466,7 +484,7 @@ async function readLearning(chartId: string, signal?: AbortSignal): Promise<Lear
   }
 }
 
-export function PratikrutiClient({ chartId, canWrite }: { chartId: string; canWrite: boolean }) {
+export function PratikrutiClient({ chartId, canWrite, canAppend = false }: { chartId: string; canWrite: boolean; canAppend?: boolean }) {
   const [data, setData] = useState<LearningData | null>(null)
   const [loading, setLoading] = useState(true)
   const [retrying, setRetrying] = useState(false)
@@ -498,7 +516,7 @@ export function PratikrutiClient({ chartId, canWrite }: { chartId: string; canWr
   }, [])
 
   const removeFollowup = useCallback((predictionId: string) => {
-    setData(d => d ? { ...d, pending_followups: d.pending_followups.filter(f => f.prediction_id !== predictionId) } : d)
+    setData(d => d ? { ...d, pending_followups: d.pending_followups.filter(f => f.prediction_id !== predictionId), open_windows: d.open_windows.filter(w => w.prediction_id !== predictionId) } : d)
   }, [])
 
   const removeSnapshot = useCallback((snapshotId: string) => {
@@ -528,6 +546,7 @@ export function PratikrutiClient({ chartId, canWrite }: { chartId: string; canWr
           data={data}
           chartId={chartId}
           canWrite={canWrite}
+          canAppend={canAppend}
           removeWindow={removeWindow}
           removeFollowup={removeFollowup}
           removeSnapshot={removeSnapshot}
@@ -538,53 +557,28 @@ export function PratikrutiClient({ chartId, canWrite }: { chartId: string; canWr
 }
 
 function LearningRecords({
-  data, chartId, canWrite, removeWindow, removeFollowup, removeSnapshot,
+  data, chartId, canWrite, canAppend, removeWindow, removeFollowup, removeSnapshot,
 }: {
   data: LearningData
   chartId: string
   canWrite: boolean
+  canAppend: boolean
   removeWindow: (id: string) => void
   removeFollowup: (id: string) => void
   removeSnapshot: (id: string) => void
 }) {
-  const { open_windows: openWindows, pending_followups: followUps, pending_cosign: snapshots } = data
+  const { pending_followups: followUps, pending_cosign: snapshots } = data
+  const openWindows = data.open_windows.filter(w => !followUps.some(f => f.prediction_id === w.prediction_id))
 
   return (
     <>
-      {/* Step 1: Ask-Cards */}
-      <section className="space-y-3">
-        <h2 className="text-sm font-medium text-foreground">
-          {canWrite ? 'Step 1 — Adjudicate Predictions' : 'Closed predictions'}
-          {openWindows.length > 0 && (
-            <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
-              {openWindows.length}
-            </span>
-          )}
-        </h2>
-        {openWindows.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No UNRESOLVED closed windows — all caught up.</p>
-        ) : (
-          openWindows.map(w => (
-            <AskCard key={w.prediction_id} item={w} chartId={chartId} onDone={canWrite ? removeWindow : undefined} />
-          ))
-        )}
-      </section>
-
-      {/* Step 2: LEL Intake */}
-      {canWrite && (
-        <section className="space-y-3">
-          <h2 className="text-sm font-medium text-foreground">Step 2 — Add Life Event</h2>
-          <LelIntakeForm chartId={chartId} />
-        </section>
-      )}
-
-      {/* Step 3: Prashna Follow-ups */}
+      {/* Step 3: Due follow-ups */}
       {followUps.length > 0 && (
-        <section className="space-y-3">
+        <section className="j5-panel space-y-3">
           <h2 className="text-sm font-medium text-foreground">
-            {canWrite ? 'Step 3 — Prashna Follow-ups' : 'Prashna follow-ups'}
+            {canWrite ? 'Due follow-ups' : 'Prashna follow-ups'}
             <span className="ml-2 rounded-full bg-amber-100 dark:bg-amber-900/30 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400">
-              {followUps.length} due
+              {followUps.length}{followUps.length === 10 ? '+' : ''} due
             </span>
           </h2>
           {followUps.map(f => (
@@ -593,13 +587,40 @@ function LearningRecords({
         </section>
       )}
 
+      {/* Step 1: Ask-Cards */}
+      <section className="j5-panel space-y-3">
+        <h2 className="text-sm font-medium text-foreground">
+          {canWrite ? 'Record prediction outcomes' : 'Closed predictions'}
+          {openWindows.length > 0 && (
+            <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
+              {openWindows.length}{openWindows.length === 20 ? '+' : ''}
+            </span>
+          )}
+        </h2>
+        {openWindows.length === 0 ? (
+          <p className="text-xs text-muted-foreground">No closed predictions awaiting an outcome. You’re all caught up here.</p>
+        ) : (
+          openWindows.map(w => (
+            <AskCard key={w.prediction_id} item={w} chartId={chartId} onDone={canWrite ? removeWindow : undefined} />
+          ))
+        )}
+      </section>
+
+      {/* Step 2: LEL Intake */}
+      {canWrite && canAppend && (
+        <section className="j5-panel space-y-3">
+          <h2 className="text-sm font-medium text-foreground">Add Life Event</h2>
+          <LelIntakeForm chartId={chartId} />
+        </section>
+      )}
+
       {/* Step 4: Co-Sign Surface */}
       {snapshots.length > 0 && (
-        <section className="space-y-3">
+        <section className="j5-panel space-y-3">
           <h2 className="text-sm font-medium text-foreground">
-            {canWrite ? 'Step 4 — Co-Sign Snapshots' : 'Proposed calibration snapshots'}
+            {canWrite ? 'Review calibration proposals' : 'Proposed calibration snapshots'}
             <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
-              {snapshots.length}
+              {snapshots.length}{snapshots.length === 5 ? '+' : ''}
             </span>
           </h2>
           {snapshots.map(s => (
@@ -610,8 +631,8 @@ function LearningRecords({
 
       {/* Step 5: Resonance Capture (QUARANTINED) */}
       {canWrite && (
-        <section className="space-y-3">
-          <h2 className="text-sm font-medium text-foreground">Step 5 — Resonance</h2>
+        <section className="j5-panel space-y-3">
+          <h2 className="text-sm font-medium text-foreground">Resonance</h2>
           <ResonanceFeedback chartId={chartId} />
         </section>
       )}

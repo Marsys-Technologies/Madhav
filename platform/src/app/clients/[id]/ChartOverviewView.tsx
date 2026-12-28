@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { consultationNote, readinessDisplay } from "@/lib/build/readiness/presentation";
 import { formatDate } from "@/lib/utils/date";
 import { ChartReadinessBand } from "@/components/profile/ChartReadinessBand";
 import { ChartActionsMenu } from "@/components/profile/ChartActionsMenu";
@@ -32,18 +33,9 @@ export function ChartOverviewView({
   return (
     <div className={`j1 j1-container ${styles.warmWorkspace} ${styles.folio}`} data-permission={permission}>
       <Link href="/dashboard" className={styles.rosterReturn}>
-        ← Birth charts
+        <span aria-hidden="true">←&nbsp;</span>Back to results
       </Link>
       <section className={`j1-chart-hero ${styles.chartHero}`} aria-label="Chart identity">
-        <VargaChart
-          charts={[summary.d1, extra.d9, extra.d10]}
-          availability={[
-            !summary.flags.includes("positions_unresolved"),
-            !extra.flags.includes("divisionals_unavailable"),
-            !extra.flags.includes("divisionals_unavailable"),
-          ]}
-          ayanamsha={frameLabel}
-        />
         <div className="j1-chart-info">
           <PageTitle name="overview" />
           <h2>{chart.name}</h2>
@@ -59,11 +51,20 @@ export function ChartOverviewView({
                 : "Lagna not yet computed"
               : `Lagna · ${summary.d1.lagnaSign} ${summary.d1.lagnaDegreeDms}`}
           </p>
+          {readiness ? (
+            <ChartReadinessBand readiness={readiness} chartId={id} canBuild={canBuild} />
+          ) : (
+            <p className="j1-note" role="status">Chart preparation status is temporarily unavailable.</p>
+          )}
+          <p className={styles.consultNote} id="consultation-availability">
+            {consultationNote(readiness)}
+          </p>
           <div className={styles.chartActions}>
             <Link
               href={`/clients/${id}/pariprashna`}
               className={`j1-btn ${styles.consultAction}`}
               data-testid="consult-room-card"
+              aria-describedby="consultation-availability"
             >
               <PageTitle name="consultation" as="span" compact />
             </Link>
@@ -76,17 +77,17 @@ export function ChartOverviewView({
             />
           </div>
         </div>
+        <VargaChart
+          charts={[summary.d1, extra.d9, extra.d10]}
+          availability={[
+            !summary.flags.includes("positions_unresolved"),
+            !extra.flags.includes("divisionals_unavailable"),
+            !extra.flags.includes("divisionals_unavailable"),
+          ]}
+          ayanamsha={frameLabel}
+        />
       </section>
       <ChartNav chartId={id} canBuild={canBuild} />
-      {readiness ? (
-        <ChartReadinessBand
-          readiness={readiness}
-          chartId={id}
-          canBuild={canBuild}
-        />
-      ) : (
-        <p className="j1-note" role="status">Chart preparation status is temporarily unavailable.</p>
-      )}
       <div className={`j1-summary-grid ${styles.chartSummaries}`}>
         <section className="j1-panel">
           <PageTitle name="review" as="h2" compact />
@@ -142,13 +143,13 @@ export function ChartOverviewView({
         </section>
         <section className="j1-panel">
           <PageTitle name="preparation" as="h2" compact />
-          <p>{readiness?.label ?? "Chart preparation status is temporarily unavailable."}</p>
+          <p>{readiness ? readinessDisplay(readiness).status : "Status unavailable"}</p>
           <p className="j1-note">
             {readiness === null
               ? "Try again later."
               : readiness.lastActivity
                 ? `Last activity ${formatDate(readiness.lastActivity)}`
-                : "No computed data yet"}
+                : "Last build date unknown"}
           </p>
           {canBuild && (
             <Link href={`/clients/${id}/nirmana`} data-testid="build-room-card">

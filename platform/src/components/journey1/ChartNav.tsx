@@ -1,4 +1,5 @@
 "use client";
+import styles from "./ChartNav.module.css";
 import Link from "next/link";
 import { PageTitle, type PageName } from "./Titles";
 export function ChartNav({
@@ -16,11 +17,12 @@ export function ChartNav({
     { name: "consultation", href: `${base}/pariprashna` },
     { name: "almanac", href: `${base}/panchang` },
     { name: "review", href: `${base}/samiksha` },
+    { name: "followups", href: `${base}/pratikruti` },
     { name: "events", href: `${base}/timeline` },
   ];
   if (canBuild) tabs.push({ name: "preparation", href: `${base}/nirmana` });
   return (
-    <nav className="j1-chart-tabs" aria-label="Chart workspace">
+    <nav className={`j1-chart-tabs ${styles.tabs}`} aria-label="Chart workspace">
       {tabs.map((t) => (
         <Link
           key={t.name}

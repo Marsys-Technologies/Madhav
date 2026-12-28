@@ -249,3 +249,60 @@
     gap: 6px;
   }
 }
+
+/* Shield the label area locally. The orbits remain visible around the medallion. */
+.folio :global(.j1-entry-brand),
+.folio footer {
+  position: relative;
+  isolation: isolate;
+}
+
+.folio :global(.j1-entry-brand)::before,
+.folio footer::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: #070503;
+  box-shadow: 0 0 14px 3px #070503;
+  pointer-events: none;
+}
+
+.folio[data-entry-page="login"] footer > span {
+  flex: 0 1 auto;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.folio[data-entry-page="login"] :global(.j1-field) > :is(span, label) {
+  color: var(--folio-ink);
+  font-size: 0.9375rem;
+  letter-spacing: 0.035em;
+}
+
+@media (min-height: 741px) {
+  .folio[data-entry-page="login"] {
+    --entry-sun-top: clamp(56px, calc((100dvh - 626px) / 2 - var(--sign-in-error-space, 0px)), 240px);
+  }
+}
+
+@media (max-width: 400px) {
+  .folio[data-entry-page="login"] footer {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    text-align: left;
+    line-height: 1.25;
+    gap: 12px;
+  }
+}
+
+@media (max-height: 520px) {
+  .folio[data-entry-page="login"] :global(.j1-descriptor),
+  .folio[data-entry-page="login"] :global(.j1-entry-brand) > svg {
+    display: none;
+  }
+
+  .folio[data-entry-page="login"] :global(.j1-cosmos) * {
+    animation: none;
+  }
+}

@@ -121,7 +121,7 @@ export const getPanchangaCapability: CapabilityDescriptor = {
           categories,
           rows,
           total_matching,
-          more_available: total_matching > rows.length,
+          more_available: total_matching > offset + rows.length,
           ...(total_matching === 0
             ? { empty_reason: `No panchanga facts for chart ${chartId}${kp.aya.id ? ` ayanamsha '${kp.aya.id}'` : ''}.` }
             : {}),

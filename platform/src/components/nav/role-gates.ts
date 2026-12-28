@@ -5,9 +5,7 @@
  * Used by AppShellRail + dashboard + tests. Pure logic — no Next/React.
  *
  * Roles:
- *   - super_admin: full instrument operator. Jātakas + Panchang + Cockpit +
- *     Audit + Performance + Admin. AI Console and Observatory live inside
- *     Cockpit.
+ *   - super_admin: Operations owns administration and AI configuration.
  *   - guest: legacy 'client' role rolled into 'guest' per Unit 2c. Sees their
  *     owned + granted charts, Panchang, and AI Console when it is enabled.
  *
@@ -49,11 +47,8 @@ export interface InformationNavItemDescriptor {
 export const NAV_ITEMS: readonly NavItemDescriptor[] = [
   { key: 'roster',      href: '/dashboard',   label: 'Jātakas',     roles: ['super_admin', 'guest'] },
   { key: 'panchang',    href: '/panchang',    label: 'Panchang',    roles: ['super_admin', 'guest'] },
-  { key: 'cockpit',     href: '/cockpit',     label: 'Cockpit',     roles: ['super_admin'], admin: true },
-  // Super Admin reaches AI Console through Cockpit's section menu. Guests keep
-  // this direct entry because Cockpit itself is an admin-only surface.
   { key: 'ai-console',  href: '/ai-console',  label: 'AI Console',  roles: ['guest'], feature: 'aiConsoleByok' },
-  { key: 'observatory', href: '/observatory', label: 'Observatory', roles: ['guest'], feature: 'aiMetering' },
+  { key: 'usage', href: '/account/ai-cockpit/observatory', label: 'Usage & costs', roles: ['super_admin', 'guest'], feature: 'aiMetering' },
   { key: 'admin',       href: '/admin',       label: 'Operations',       roles: ['super_admin'], admin: true },
 ] as const
 
@@ -105,7 +100,7 @@ export function isNavItemActive(key: string, href: string, pathname: string): bo
 
 export function isAdminSurface(href: string): boolean {
   return (
-    href === '/audit' || href === '/performance' ||
+    href === '/cockpit' || href === '/audit' || href === '/performance' ||
     NAV_ITEMS.find((item) => item.href === href)?.admin === true ||
     INFORMATION_NAV_ITEMS.find((item) => item.href === href)?.admin === true
   )

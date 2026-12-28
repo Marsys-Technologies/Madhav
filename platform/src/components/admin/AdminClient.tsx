@@ -37,7 +37,7 @@ async function fetchJson<T>(url: string): Promise<T> {
   return (await res.json()) as T
 }
 
-export function AdminClient({ currentUserId }: { currentUserId: string }) {
+export function AdminClient({ currentUserId, daily }: { currentUserId: string; daily?: React.ReactNode }) {
   const searchParams = useSearchParams()
   const aiAccessEnabled = process.env.NEXT_PUBLIC_MARSYS_FLAG_AI_CONSOLE_BYOK === 'true'
   const tabs = aiAccessEnabled
@@ -49,21 +49,24 @@ export function AdminClient({ currentUserId }: { currentUserId: string }) {
 
   const requestsQuery = useQuery({
     queryKey: ['admin', currentUserId, 'access-requests'],
+    enabled: activeTab === 'overview' || activeTab === 'pending',
     queryFn: () => fetchJson<{ requests: AdminAccessRequest[] }>('/api/admin/access-requests'),
   })
   const usersQuery = useQuery({
     queryKey: ['admin', currentUserId, 'users'],
+    enabled: activeTab === 'users' || activeTab === 'charts' || activeTab === 'ai-access',
     queryFn: () => fetchJson<{ users: AdminUser[] }>('/api/admin/users'),
   })
   const auditQuery = useQuery({
     queryKey: ['admin', currentUserId, 'audit-log'],
+    enabled: activeTab === 'audit',
     queryFn: () => fetchJson<{ entries: AuditLogEntry[] }>('/api/admin/audit-log'),
   })
 
   function refetchAll() {
-    requestsQuery.refetch()
-    usersQuery.refetch()
-    auditQuery.refetch()
+    // Only refresh the mounted list. The other tabs revalidate when opened.
+    if (activeTab === 'pending') void requestsQuery.refetch()
+    if (activeTab === 'users') void usersQuery.refetch()
   }
 
   const pendingCount = (requestsQuery.data?.requests ?? []).filter(r => r.status === 'pending').length
@@ -83,7 +86,8 @@ export function AdminClient({ currentUserId }: { currentUserId: string }) {
 
       {activeTab === 'overview' && <>
         <div className="j6-blocks">{ADMIN_BLOCKS.map(block => <Link className="j5-panel" key={block.href} href={block.href}><h2>{block.label}</h2><p className="j1-note">{block.description}</p></Link>)}</div>
-        <div className="j5-panel"><h2>People and access</h2><p>{requestsQuery.isPending ? 'Requests loading…' : requestsQuery.isError ? 'Request count unavailable' : `${pendingCount} requests awaiting review`}</p><div className="j6-links"><Link href="/admin?tab=users">Users</Link><Link href="/admin?tab=charts">Chart Management</Link>{aiAccessEnabled && <Link href="/admin?tab=ai-access">AI Access</Link>}<Link href="/admin/administration-log">Administration Log</Link><Link href="/admin/mcp/keys">MCP / Client Keys</Link></div></div>
+        {daily}
+        <div className="j5-panel"><h2>People and access</h2><p>{requestsQuery.isPending ? 'Requests loading…' : requestsQuery.isError ? 'Request count unavailable' : `${pendingCount} requests awaiting review`}</p><div className="j6-links"><Link href="/admin?tab=pending">Access Requests</Link><Link href="/admin?tab=users">Users</Link><Link href="/admin?tab=charts">Chart Management</Link>{aiAccessEnabled && <Link href="/admin?tab=ai-access">AI Access</Link>}<Link href="/admin/administration-log">Administration Log</Link><Link href="/admin/mcp/keys">MCP / Client Keys</Link></div></div>
         <div className="j5-panel"><h2>Activity scope</h2><div className="j6-links"><Link href="/account/ai-cockpit/observatory">My activity</Link><Link href="/admin/activity?scope=portal">Portal activity</Link><Link href="/admin/activity?scope=user">Selected user activity</Link></div><p className="j1-note">Inspecting a user never impersonates them or changes their settings.</p></div>
       </>}
       {/* Tab panels */}
@@ -114,7 +118,7 @@ export function AdminClient({ currentUserId }: { currentUserId: string }) {
 
       {activeTab === 'users' && (
         usersQuery.isPending ? <p role="status">Loading users…</p> : usersQuery.isError ? (
-          <p className="text-sm text-red-400">Could not load users.</p>
+          <ListRecovery message="Could not load users." pending={usersQuery.isFetching} retry={() => void usersQuery.refetch()} />
         ) : (
           <UsersTable
             users={usersQuery.data?.users ?? []}
@@ -126,7 +130,7 @@ export function AdminClient({ currentUserId }: { currentUserId: string }) {
 
       {activeTab === 'charts' && (
         usersQuery.isPending ? <p role="status">Loading chart access…</p> : usersQuery.isError ? (
-          <p className="text-sm text-red-400">Could not load users for chart access.</p>
+          <ListRecovery message="Could not load users for chart access." pending={usersQuery.isFetching} retry={() => void usersQuery.refetch()} />
         ) : (
           <ChartsTab
             users={usersQuery.data?.users ?? []}
@@ -137,7 +141,7 @@ export function AdminClient({ currentUserId }: { currentUserId: string }) {
 
       {activeTab === 'ai-access' && aiAccessEnabled && (
         usersQuery.isPending ? <p role="status">Loading AI access…</p> : usersQuery.isError ? (
-          <p className="text-sm text-red-400">Could not load users.</p>
+          <ListRecovery message="Could not load users." pending={usersQuery.isFetching} retry={() => void usersQuery.refetch()} />
         ) : (
           <AiAccessTab
             key={JSON.stringify(searchParams.get('userId'))}
@@ -150,11 +154,20 @@ export function AdminClient({ currentUserId }: { currentUserId: string }) {
 
       {activeTab === 'audit' && (
         auditQuery.isPending ? <p role="status">Loading audit records…</p> : auditQuery.isError ? (
-          <p className="text-sm text-red-400">Could not load audit log.</p>
+          <ListRecovery message="Could not load audit log." pending={auditQuery.isFetching} retry={() => void auditQuery.refetch()} />
         ) : (
           <><Link href="/admin/administration-log">Filter and browse administration records</Link><AuditLogPanel entries={auditQuery.data?.entries ?? []} /></>
         )
       )}
+    </div>
+  )
+}
+
+function ListRecovery({ message, pending, retry }: { message: string; pending: boolean; retry: () => void }) {
+  return (
+    <div className="j5-panel space-y-3">
+      {pending ? <p role="status">Retrying…</p> : <p role="alert">{message}</p>}
+      <button type="button" className="j1-btn j1-btn-secondary" disabled={pending} onClick={retry}>Try again</button>
     </div>
   )
 }

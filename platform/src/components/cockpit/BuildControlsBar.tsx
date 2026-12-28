@@ -93,7 +93,7 @@ export function BuildControlsBar({ chartId, buildId, buildStatus, onBuildStart }
           <button
             onClick={() => execute('stop')}
             disabled={busy}
-            className="px-4 py-1.5 rounded-lg text-sm text-[#9c3a2a] border border-[#9c3a2a]/40 hover:bg-[#9c3a2a]/10 transition-colors disabled:opacity-50"
+            className="min-h-11 px-4 py-1.5 rounded-lg text-sm text-[var(--folio-error)] border border-[#9c3a2a]/40 hover:bg-[#9c3a2a]/10 transition-colors disabled:opacity-50"
           >
             Stop
           </button>
@@ -104,7 +104,7 @@ export function BuildControlsBar({ chartId, buildId, buildStatus, onBuildStart }
             <button
               onClick={() => execute('build')}
               disabled={busy}
-              className="px-5 py-2 rounded-lg text-sm bg-[#d4a648] text-[#08070a] hover:bg-[#e8c878] font-semibold transition-colors disabled:opacity-50"
+              className="min-h-11 px-5 py-2 rounded-lg text-sm bg-[#d4a648] text-[#08070a] hover:bg-[#e8c878] font-semibold transition-colors disabled:opacity-50"
             >
               Build Chart
             </button>
@@ -117,14 +117,14 @@ export function BuildControlsBar({ chartId, buildId, buildStatus, onBuildStart }
               <button
                 onClick={() => execute('build')}
                 disabled={busy}
-                className="px-4 py-1.5 rounded-lg text-sm border border-[#d4a648] text-[#d4a648] hover:bg-[#d4a648]/10 transition-colors disabled:opacity-50"
+                className="min-h-11 px-4 py-1.5 rounded-lg text-sm border border-[#d4a648] text-[#d4a648] hover:bg-[#d4a648]/10 transition-colors disabled:opacity-50"
               >
                 Continue Build
               </button>
               <button
                 onClick={() => execute('rebuild')}
                 disabled={busy}
-                className="px-4 py-1.5 rounded-lg text-sm text-[#8a8070] hover:text-[#c8bfb0] hover:bg-[#1a1820] transition-colors disabled:opacity-50"
+                className="min-h-11 px-4 py-1.5 rounded-lg text-sm text-[var(--folio-action)] hover:text-[var(--folio-ink)] hover:bg-[#1a1820] transition-colors disabled:opacity-50"
               >
                 Rebuild All
               </button>
@@ -134,7 +134,7 @@ export function BuildControlsBar({ chartId, buildId, buildStatus, onBuildStart }
             <button
               onClick={() => execute('rebuild')}
               disabled={busy}
-              className="px-4 py-1.5 rounded-lg text-sm text-[#8a8070] hover:text-[#c8bfb0] hover:bg-[#1a1820] transition-colors disabled:opacity-50"
+              className="min-h-11 px-4 py-1.5 rounded-lg text-sm text-[var(--folio-action)] hover:text-[var(--folio-ink)] hover:bg-[#1a1820] transition-colors disabled:opacity-50"
             >
               Rebuild All
             </button>

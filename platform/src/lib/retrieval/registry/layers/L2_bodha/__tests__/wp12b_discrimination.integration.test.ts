@@ -14,8 +14,9 @@
  *   DATABASE_URL=... INTEGRATION=true npx vitest run \
  *     src/lib/retrieval/registry/layers/L2_bodha/__tests__/wp12b_discrimination.integration.test.ts
  */
-import { describe, it, expect } from 'vitest'
+import { beforeAll, describe, it, expect } from 'vitest'
 import { queryDomainReadingCapability } from '../query_domain_reading'
+import { withAnswerFreshness } from '@/lib/retrieval/provenance/freshness_notes'
 import { queryUcdCapability } from '../query_ucd'
 
 const INTEGRATION = process.env.INTEGRATION === 'true'
@@ -25,8 +26,28 @@ const BOTH_CHARTS = [NATIVE_CHART_ID, ABHINANDAN_CHART_ID]
 
 const describeIf = INTEGRATION ? describe : describe.skip
 
-async function rankedIds(chartId: string, domain: string): Promise<string[]> {
-  const res = await queryDomainReadingCapability.handler({ chart_id: chartId, domain }, undefined)
+// Compare the same live results across assertions. Acquire five domain
+// readings serially per chart, sharing one fresh orphan census per comparison.
+// Bound acquisition separately from the overlap/rationale assertions.
+const readings = new Map<string, Awaited<ReturnType<typeof queryDomainReadingCapability.handler>>>()
+if (INTEGRATION) {
+  for (const chartId of BOTH_CHARTS) {
+    beforeAll(() => withAnswerFreshness(async () => {
+      for (const domain of ['wealth', 'relationship', 'moksha', 'spirituality', 'education']) {
+        const result = await queryDomainReadingCapability.handler({ chart_id: chartId, domain }, undefined)
+        readings.set(chartId + '/' + domain, result)
+      }
+    }), 150_000)
+  }
+}
+function reading(chartId: string, domain: string) {
+  const result = readings.get(chartId + '/' + domain)
+  if (!result || result.is_error) throw new Error('Missing live domain reading for ' + domain)
+  return result
+}
+
+function rankedIds(chartId: string, domain: string): string[] {
+  const res = reading(chartId, domain)
   expect(res.is_error).toBe(false)
   const content = res.content as Record<string, unknown>
   const rows = (content['ranked_signals'] as Array<Record<string, unknown>>) ?? []
@@ -43,8 +64,7 @@ function overlapPct(a: string[], b: string[]): number {
 describeIf('WP-1.2β (b) — wealth∩relationship top-20 overlap ≤25% (ND-W1.2)', () => {
   for (const chartId of BOTH_CHARTS) {
     it(`[${chartId}] wealth vs relationship overlap ≤ 0.25`, async () => {
-      const wealth = await rankedIds(chartId, 'wealth')
-      const rel = await rankedIds(chartId, 'relationship')
+      const [wealth, rel] = [rankedIds(chartId, 'wealth'), rankedIds(chartId, 'relationship')]
       expect(wealth.length).toBeGreaterThan(0)
       expect(rel.length).toBeGreaterThan(0)
       const pct = overlapPct(wealth, rel)
@@ -54,7 +74,7 @@ describeIf('WP-1.2β (b) — wealth∩relationship top-20 overlap ≤25% (ND-W1.
     }, 30000)
 
     it(`[${chartId}] every ranked row carries an inline rationale`, async () => {
-      const res = await queryDomainReadingCapability.handler({ chart_id: chartId, domain: 'wealth' }, undefined)
+      const res = reading(chartId, 'wealth')
       const content = res.content as Record<string, unknown>
       const rows = (content['ranked_signals'] as Array<Record<string, unknown>>) ?? []
       expect(rows.length).toBeGreaterThan(0)
@@ -86,12 +106,12 @@ describeIf('WP-1.2β — 0% UNATTRIBUTED on served ranked surfaces', () => {
 describeIf('WP-1.2β (c) — new/corrected domains discriminate', () => {
   for (const chartId of BOTH_CHARTS) {
     it(`[${chartId}] moksha ≠ spirituality and leans on 4/8/12`, async () => {
-      const moksha = await rankedIds(chartId, 'moksha')
-      const spirit = await rankedIds(chartId, 'spirituality')
+      const [moksha, spirit] = [rankedIds(chartId, 'moksha'), rankedIds(chartId, 'spirituality')]
+      expect(spirit.length).toBeGreaterThan(0)
       expect(moksha.length).toBeGreaterThan(0)
       // moksha is not a byte-copy of spirituality.
       expect(overlapPct(moksha, spirit)).toBeLessThan(1.0)
-      const res = await queryDomainReadingCapability.handler({ chart_id: chartId, domain: 'moksha' }, undefined)
+      const res = reading(chartId, 'moksha')
       const rows = ((res.content as Record<string, unknown>)['ranked_signals'] as Array<Record<string, unknown>>) ?? []
       const houses = rows.map(r => r['bhava']).filter((h): h is number => typeof h === 'number')
       const mokshaTrikonaShare = houses.filter(h => [4, 8, 12].includes(h)).length / Math.max(houses.length, 1)
@@ -101,8 +121,8 @@ describeIf('WP-1.2β (c) — new/corrected domains discriminate', () => {
     }, 30000)
 
     it(`[${chartId}] education returns a discriminated ranked set`, async () => {
-      const edu = await rankedIds(chartId, 'education')
-      const wealth = await rankedIds(chartId, 'wealth')
+      const edu = rankedIds(chartId, 'education')
+      const wealth = rankedIds(chartId, 'wealth')
       expect(edu.length).toBeGreaterThan(0)
       expect(overlapPct(edu, wealth)).toBeLessThan(1.0)
     }, 30000)

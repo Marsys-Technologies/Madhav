@@ -157,6 +157,21 @@ describe('served generation classification', () => {
     })
   })
 
+  it('keeps an unproven digest unresolved without tainting physical writers only for a confirmed passive view', () => {
+    for (const [asset, view, expected] of [
+      ['bo_samvada', true, ['run-receipt']],
+      ['bo_samvada', false, []],
+      ['bo_samvada', undefined, []],
+      ['other_writer', true, []],
+    ] as const) {
+      const result = chartServedGenerationFromRows(chartId, null, [
+        row(), row({ asset_id: asset, receipt_state: 'unknown', unstamped_digest_view: view }),
+      ])
+      expect(result.assets[asset]).toMatchObject({ state: 'unresolved', reason: 'receipt_not_proven' })
+      expect(result.served_build_ids).toEqual(expected)
+    }
+  })
+
   it('withholds a shared run from the multi-writer fence and names both sides', () => {
     const generation = chartServedGenerationFromRows(chartId, null, [
       row({ asset_id: 'ga_structural', rows_build_id: 'run-shared', receipt_build_id: 'run-shared' }),

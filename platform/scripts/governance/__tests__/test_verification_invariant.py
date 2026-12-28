@@ -47,9 +47,11 @@ def test_claim_vs_evidence_counts_only_verified_claims_outside_examined_rows(
             "level_n INTEGER, system_id TEXT)"
         )
         connection.execute("INSERT INTO chart_dashas VALUES (?, NULL, ?, 'vimshottari')", (status, level))
-        connection.execute("CREATE TABLE chart_facts (verification_pass_status TEXT)")
+        connection.execute("CREATE TABLE chart_facts (verification_pass_status TEXT, chart_id, ayanamsha_id,"
+                           " fact_id, fact_category, fact_key, fact_subject, fact_value_num, fact_value_text,"
+                           " tolerance_arcsec, source_calculation, engine_version)")
         connection.executemany(
-            "INSERT INTO chart_facts VALUES (?)", [("two_pass_verified",), ("two_pass_verified",), ("single",), (None,)]
+            "INSERT INTO chart_facts (verification_pass_status) VALUES (?)", [("two_pass_verified",), ("two_pass_verified",), ("single",), (None,)]
         )
         cursor = connection.cursor()
 
@@ -60,7 +62,8 @@ def test_claim_vs_evidence_counts_only_verified_claims_outside_examined_rows(
             cursor.execute(sql.replace("= ANY(%s)", f"IN ({placeholders})"), statuses)
 
         results = []
-        namespace["check_claim_vs_evidence"](SimpleNamespace(execute=execute, fetchone=cursor.fetchone), results)
+        adapted = SimpleNamespace(execute=execute, fetchone=cursor.fetchone, fetchall=cursor.fetchall)
+        namespace["check_claim_vs_evidence"](adapted, results)
 
     dashas, facts = results
     assert dashas["table"] == "chart_dashas"
@@ -168,7 +171,11 @@ def fixture_database(watchdog, monkeypatch):
 
     def connect(dsn):
         assert dsn == "isolated-test-dsn"
-        return contextlib.nullcontext(SimpleNamespace(cursor=contextlib.nullcontext))
+        def execute(sql):
+            assert sql == "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+
+        cursor = SimpleNamespace(execute=execute)
+        return contextlib.nullcontext(SimpleNamespace(cursor=lambda: contextlib.nullcontext(cursor)))
 
     monkeypatch.setitem(sys.modules, "psycopg", SimpleNamespace(connect=connect))
     monkeypatch.setitem(namespace, "tier_report", lambda cur: {"fixture_table": {"verified": 2}})

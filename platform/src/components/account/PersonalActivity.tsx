@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useObservatoryScope } from "@/components/observatory/ObservatoryScope";
@@ -60,7 +61,15 @@ export function PersonalActivity({
       </div>
     );
   }
-  return <ScopedActivity key={`${userId}:${params}`} view={view} params={params} />;
+  return (
+    <>
+      <nav aria-label="Usage views" className="j5-tabs">
+        <Link href={`/account/ai-cockpit/observatory?${params}`} aria-current={view === "observatory" ? "page" : undefined}>Overview</Link>
+        <Link href={`/account/ai-cockpit/consumption?${params}`} aria-current={view === "consumption" ? "page" : undefined}>Details</Link>
+      </nav>
+      <ScopedActivity key={`${userId}:${view}:${params}`} view={view} params={params} />
+    </>
+  );
 }
 export function ScopedActivity({
   view,
@@ -105,7 +114,7 @@ export function ScopedActivity({
     <div className="j5-activity">
       <p className="j1-note">
         {operator ? scopeLabel : 'Your recorded activity only.'} Dates use UTC. These filters apply to
-        totals, charts and details on both activity pages.
+        totals, charts and details on both views.
       </p>
       <ActivityFilters
         params={params}

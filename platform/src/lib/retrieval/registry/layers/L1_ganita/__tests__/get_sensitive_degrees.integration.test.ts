@@ -55,47 +55,36 @@ describeIf('get_sensitive_degrees (marsys://tool/L1/get_sensitive_degrees) — F
 
     const expectedUnverified = rows.filter(r => r['verification_pass_status'] !== 'two_pass_verified').length
     expect(unverified).toBe(expectedUnverified)
-    expect(unverified).toBeGreaterThan(0) // known live mix: single + pending_w3_verification present
+    expect(unverified).toBeGreaterThan(0)
   })
 
-  it(`[${NATIVE_CHART_ID}] sensitive_point_yogi rows are two_pass_verified, sensitive_degree_check rows are not — none dropped`, async () => {
-    const result = await getSensitiveDegreesCapability.handler({
-      chart_id: NATIVE_CHART_ID,
-      ayanamsha_id: 'lahiri_chitrapaksha',
-      limit: 200,
-    }, undefined)
-
-    const content = result.content as Record<string, unknown>
-    const rows = content['rows'] as Array<Record<string, unknown>>
-
-    const byCategory = new Map<string, Set<string>>()
-    for (const r of rows) {
-      const cat = String(r['fact_category'])
-      const tier = String(r['verification_pass_status'])
-      if (!byCategory.has(cat)) byCategory.set(cat, new Set())
-      byCategory.get(cat)!.add(tier)
-    }
-
-    // Every row is still present (B.10) — no tier silently filtered out.
-    expect(byCategory.get('sensitive_point_yogi')).toEqual(new Set(['two_pass_verified']))
-    expect([...(byCategory.get('sensitive_degree_check') ?? [])].sort()).toEqual(
-      ['pending_w3_verification', 'single'].sort(),
+  it(`[${NATIVE_CHART_ID}] preserves all sensitive-degree and Yogi tiers from chart_facts`, async () => {
+    const { query } = await import('@/lib/db/client')
+    const { rows: source } = await query<{ fact_id: string; fact_category: string; verification_pass_status: string }>(
+      `SELECT fact_id, fact_category, verification_pass_status FROM chart_facts
+       WHERE chart_id = $1 AND ayanamsha_id = 'lahiri_chitrapaksha'
+         AND fact_category IN ('sensitive_point_yogi', 'sensitive_degree_check')`,
+      [NATIVE_CHART_ID],
     )
+    expect(source.filter(r => r.fact_category === 'sensitive_point_yogi')).toHaveLength(12)
+    expect(source.filter(r => r.fact_category === 'sensitive_degree_check')).toHaveLength(55)
+    const result = await getSensitiveDegreesCapability.handler({
+      chart_id: NATIVE_CHART_ID, ayanamsha_id: 'lahiri_chitrapaksha', limit: 200,
+    }, undefined)
+    expect(result.is_error).toBe(false)
+    const rows = (result.content as Record<string, unknown>)['rows'] as Array<Record<string, unknown>>
+    expect(rows).toHaveLength(source.length)
+    expect(rows).toEqual(expect.arrayContaining(source.map(row => expect.objectContaining(row))))
   })
 
-  it(`[${NATIVE_CHART_ID}] response with zero unverified rows omits unverified_note (honest-empty discipline)`, async () => {
-    // sensitive_point_yogi alone is fully two_pass_verified — filtering to it should
-    // surface unverified_rows_in_page: 0 and no unverified_note field at all.
+  it(`[${NATIVE_CHART_ID}] discloses the current single-pass YOGI facts without upgrading them`, async () => {
     const result = await getSensitiveDegreesCapability.handler({
-      chart_id: NATIVE_CHART_ID,
-      ayanamsha_id: 'lahiri_chitrapaksha',
-      subject: 'YOGI',
-      limit: 200,
+      chart_id: NATIVE_CHART_ID, ayanamsha_id: 'lahiri_chitrapaksha', subject: 'YOGI', limit: 200,
     }, undefined)
-
     expect(result.is_error).toBe(false)
     const content = result.content as Record<string, unknown>
-    expect(content['unverified_rows_in_page']).toBe(0)
-    expect(content['unverified_note']).toBeUndefined()
+    expect(content['tier_breakdown']).toEqual({ single: 4 })
+    expect(content['unverified_rows_in_page']).toBe(4)
+    expect(content['unverified_note']).toContain('4 of 4')
   })
 })

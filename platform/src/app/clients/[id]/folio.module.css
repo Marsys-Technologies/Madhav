@@ -89,9 +89,15 @@
   background: var(--folio-wash), var(--folio-canvas);
 }
 
-.chartHero {
+.folio:global(.j1-container) {
+  padding-block-start: clamp(4px, 1vw, 16px);
+}
+
+.folio .chartHero {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   align-items: center;
-  gap: clamp(18px, 5vw, 76px);
+  margin-block-start: 0.5rem;
+  gap: clamp(20px, 4vw, 56px);
   padding: clamp(16px, 3.8vw, 44px);
   border: 1px solid var(--folio-divider);
   border-radius: 16px;
@@ -104,12 +110,70 @@
 
 .chartHero :global(.j1-chart-info) {
   max-inline-size: 43rem;
+  min-inline-size: 0;
+  gap: 0.625rem;
+}
+
+.chartHero :global(.j1-chart-info) > :global(.j1-title) {
+  flex-flow: row wrap;
+  align-items: baseline;
+  gap: 0 0.625rem;
+}
+
+.chartHero :global(.j1-chart-info) > :global(.j1-title) > span {
+  font-size: 1.25rem;
+}
+
+.chartHero :global(.j1-chart-slider) label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+
+.chartHero :global(.j1-chart-slider-labels) {
+  flex-wrap: wrap;
+}
+
+.chartHero :global(.j1-chart-slider-labels) button {
+  padding-inline: 4px;
+  min-block-size: 44px;
+}
+
+.chartHero :global(.j1-chart-slider) input {
+  min-block-size: 44px;
+}
+
+.consultNote {
+  color: var(--folio-muted);
+  font-size: 0.9375rem;
 }
 
 .chartHero :global(.j1-chart-info) > h2 {
   color: var(--folio-ink);
   font-size: clamp(2rem, 4.6vw, 3.85rem);
   line-height: 1.02;
+}
+
+.folio .chartActions > div {
+  margin-inline-start: auto;
+}
+
+.folio .chartActions button:global(.jw-control) {
+  font-size: 0.8125rem;
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+
+.folio .consultAction :global(.j1-title) > span {
+  font-size: 1.125rem;
+}
+
+.folio .consultAction {
+  min-inline-size: 0;
+  flex: 1 1 10rem;
+  text-align: center;
 }
 
 .chartActions {
@@ -282,13 +346,45 @@
   background-image: var(--folio-panel-wash);
 }
 
+@media (max-width: 920px) {
+  .folio .chartHero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chartHero :global(.j1-chart-info) {
+    max-inline-size: none;
+  }
+}
+
 @media (max-width: 600px) {
-  .chartHero {
+  .folio .chartHero {
     padding: 14px;
   }
 
-  .chartActions > a {
-    min-inline-size: 0;
+  .chartHero :global(.j1-chart-info) {
+    gap: 0.5rem;
+  }
+
+  .chartHero :global(.j1-chart-info) > :global(.j1-title) > span {
+    font-size: 1.125rem;
+  }
+
+  .chartHero :global(.j1-chart-info) > :global(.j1-title) > small {
+    font-size: 0.875rem;
+  }
+
+  .folio .consultAction {
+    flex-basis: 7rem;
+    padding: 0.375rem 0.5rem;
+  }
+
+  .folio .chartActions {
+    gap: 0.5rem;
+  }
+
+  .folio .chartActions button:global(.jw-control) {
+    padding-inline: 0.5rem;
+    letter-spacing: normal;
   }
 
   .lifeEvents > div > header {
@@ -323,4 +419,108 @@
   .lifeEvents > div > header {
     border-color: CanvasText;
   }
+}
+
+.buildViews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 12px 20px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--folio-divider);
+}
+
+.buildViews a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border: 1px solid var(--folio-divider);
+  border-radius: 8px;
+  padding-inline: 14px;
+  color: var(--folio-action);
+  font-weight: 600;
+}
+
+.buildViews a:is(:hover, [aria-current="page"]) {
+  background: var(--folio-selected);
+  border-color: var(--folio-action);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.buildViews a:focus-visible {
+  outline: 2px solid var(--folio-focus);
+  outline-offset: 3px;
+}
+
+.preparation :global(.j5-panel),
+.learning :global(.j5-panel) {
+  background: var(--folio-panel);
+  padding: clamp(16px, 2vw, 26px);
+  border-radius: 14px;
+  border: 1px solid var(--folio-divider);
+  overflow-wrap: anywhere;
+}
+
+.learning :global(.j5-panel) h2,
+.preparation :global(.j5-panel) h2 {
+  font: 600 1.4rem/1.25 var(--folio-font-heading);
+  color: var(--folio-action);
+}
+
+.learning :global(.j5-panel) :is(button, input, select) {
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.learning :global(.j5-panel) p {
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--folio-muted);
+}
+
+.learning :global(.j5-panel) p[role="alert"] {
+  color: var(--folio-error);
+}
+
+/* The chart workspace can be dark even when the operating system is light. */
+.learning :global(.j5-panel) > div {
+  color: var(--folio-ink);
+  background: var(--folio-canvas);
+  border-color: var(--folio-divider);
+}
+
+.learning :global(.j5-panel) :is(h3, label, span, input, textarea, select, button) {
+  color: var(--folio-ink);
+}
+
+.learning :global(.j5-panel) :is(input, textarea, select, button) {
+  background-color: var(--folio-panel);
+  border: 1px solid var(--folio-boundary);
+}
+
+.learning :global(.j5-panel) :is(input, textarea)::placeholder {
+  color: var(--folio-muted);
+  opacity: 1;
+}
+
+.learning :global(.j5-panel) button:enabled:hover {
+  background: var(--folio-selected);
+  border-color: var(--folio-action);
+}
+
+.learning :global(.j5-panel) button:disabled {
+  color: var(--folio-muted);
+  opacity: 1;
+  border-color: var(--folio-divider);
+}
+
+.learning :global(.j5-panel) h2 > span {
+  display: inline-block;
+  vertical-align: middle;
+  background-color: var(--folio-selected);
+  color: var(--folio-action);
+  border: 1px solid var(--folio-boundary);
 }

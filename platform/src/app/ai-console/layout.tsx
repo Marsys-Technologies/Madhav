@@ -21,7 +21,7 @@ export default async function AiConsoleLayout({ children }: { children: React.Re
         user={ctx.user}
         profile={ctx.profile}
         breadcrumb={ctx.profile.role === 'super_admin'
-          ? [{ label: 'Cockpit', href: '/cockpit' }, { label: 'AI Console', current: true }]
+          ? [{ label: 'Operations', href: '/admin' }, { label: 'AI Console', current: true }]
           : [{ label: 'AI Console', current: true }]}
       >
         {ctx.profile.role === 'super_admin' && <BuildHeader showAiConsole />}

@@ -21,6 +21,7 @@ export function UsernameSetup({
   const router = useRouter();
   const [retry, setRetry] = useState(0);
   const invalid = validateUsername(value);
+  const [edited, setEdited] = useState(false);
   useEffect(() => {
     if (invalid) return;
     const controller = new AbortController();
@@ -58,9 +59,8 @@ export function UsernameSetup({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username: value.trim().toLowerCase() }),
       });
-      const body = await r.json();
       if (!r.ok) {
-        setError(body.error ?? "Could not save username.");
+        setError(r.status === 409 ? "That username is taken. Choose another." : "Could not save username. Please try again.");
         return;
       }
       router.push(returnPath ?? "/dashboard");
@@ -84,11 +84,15 @@ export function UsernameSetup({
         <input
           required
           maxLength={32}
+          autoCapitalize="none"
+          spellCheck={false}
+          aria-invalid={(edited && !!invalid) || availability === "taken"}
           autoComplete="username"
           value={value}
           disabled={busy}
           aria-describedby="username-state"
           onChange={(e) => {
+            setEdited(true);
             setValue(e.target.value);
             setAvailability("idle");
             setError(null);
@@ -96,7 +100,7 @@ export function UsernameSetup({
         />
       </label>
       <p id="username-state" role="status" className="j1-note">
-        {invalid ??
+        {(!edited && !value ? "Use 3–32 letters, numbers, hyphens or underscores." : invalid) ??
           {
             idle: "",
             checking: "Checking availability…",
@@ -114,9 +118,6 @@ export function UsernameSetup({
           Check availability again
         </button>
       )}
-      <p className="j1-note">
-        3–32 characters: letters, numbers, hyphens, or underscores.
-      </p>
       {error && (
         <p className="j1-error" role="alert">
           {error}

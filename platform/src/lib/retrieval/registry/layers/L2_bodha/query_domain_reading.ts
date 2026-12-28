@@ -26,6 +26,7 @@
  * Chart-agnostic: no native chart_id defaults (principle #14).
  */
 
+import { ASSESSMENT_PROJECTION } from './assessment_projection'
 import type { CapabilityDescriptor } from '../../types'
 import { query } from '@/lib/db/client'
 import { BUILD_FENCE_INPUT, classifyBuildFence, explicitEmptyBuildFenceRefusal } from '../../generation/served_generation'
@@ -836,6 +837,9 @@ export const queryDomainReadingCapability: CapabilityDescriptor = {
         LIMIT 10
       `
 
+      // The assessment ranks independently through query_signals. It uses
+      // the hydrated per-lens ordering, never this separate domain ranking.
+      const forAssessment = _ctx === ASSESSMENT_PROJECTION
       const [lensRes, lensCountRes, cdlmRes, discriminated] = await Promise.all([
         filterByQuestionType
           ? query<Record<string, unknown>>(lensSql, [chart_id, ayanamsha_id, relevantQuestionTypes, lens_limit, lens_offset, ...(build_ids ? [build_ids] : [])])
@@ -845,7 +849,7 @@ export const queryDomainReadingCapability: CapabilityDescriptor = {
           : query<{ n: number }>(lensCountSql, [chart_id, ayanamsha_id, ...(build_ids ? [build_ids] : [])]),
         query<Record<string, unknown>>(cdlmSql, [chart_id, ayanamsha_id, domain, ...(build_ids ? [build_ids] : [])]),
         // WP-1.2β: domain-discriminated composite ranked surface ('other' has no overlay).
-        domain === 'other'
+        forAssessment || domain === 'other'
           ? Promise.resolve({ signals: [], pool_size: 0, filtered_by: null })
           : computeDiscriminatedSignals(chart_id, ayanamsha_id, domain, build_ids),
       ])
@@ -1044,6 +1048,21 @@ export const queryDomainReadingCapability: CapabilityDescriptor = {
           `Drill query_signals for the whole family.`
         : `ranked_signals are served in their STORED bo_drishti order (build-time raw computed_salience, domain-agnostic, no tie-break). ` +
           `No domain composite re-rank was applied for this call — read the head as a salience listing, NOT as "the top N for ${domain}" (F-114).`
+
+      // The composer does not serve a whole-chart diagnostic. Standalone
+      // reports always derive their own current diagnostic.
+      if (forAssessment) {
+        return {
+          content: {
+            question_lenses: hydratedLenses,
+            lens_count: lensRes.rows.length,
+            cdlm_cells: cdlmCells,
+            cdlm_cell_count: cdlmRes.rows.length,
+            signal_id_refs: signalRefsArray,
+          },
+          is_error: false,
+        }
+      }
 
       // E-2 freshness contract: re-derive DEFECT-001 live for this chart rather than
       // restating the historical "91.5% orphan" literal.

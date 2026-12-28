@@ -876,7 +876,7 @@ export async function loadChartCapabilityOverlay(
          SELECT p.asset_id, p.chart_id::text, p.build_id::text, p.receipt_version,
                 p.receipt_state, p.output_digest_spec_sha256, p.observed_at::text,
                 f.freshness_state, p.unknown_reasons, f.reasons AS freshness_reasons,
-                ${servedReceiptColumnsSql(aliases, '$2::uuid')},
+                ${servedReceiptColumnsSql(aliases, '$2::uuid', 'f')},
                 COALESCE((SELECT jsonb_agg(jsonb_build_object(
                   'asset_id', service.asset_id,
                   'source_kind', service.source_kind,
@@ -900,13 +900,20 @@ export async function loadChartCapabilityOverlay(
     const rows = queryRows.filter((row): row is OverlayQueryRow & { asset_id: string } => typeof row.asset_id === 'string')
     // The resolver keeps only this chart's receipts (case-insensitively); global rows drop out.
     const generation = chartServedGenerationFromRows(chartId, null, rows as unknown as Record<string, unknown>[])
+    // Align evidence and receipt fingerprints with exactly the partitions
+    // admitted by the resolver. Retain every row for unresolved assets.
+    const currentRows = rows.filter(row => {
+      const asset = generation.assets[row.asset_id]
+      return !row.chart_id || asset?.state !== 'resolved'
+        || asset.partitions.some(p => p.partition_key === row.partition_key)
+    })
     const identity = servedGenerationIdentity(generation)
     build = { build_id: identity, status: identity ? 'served_generation' : null }
     const sourceQueryEvidence = await sourceQueryEvidenceForSnapshot(snapshot, chartId, generation.served_build_ids, query)
     return compileChartCapabilityOverlay({
       snapshot, chart_id: chartId, build_id: build.build_id,
       code_revision: process.env['K_REVISION'] ?? process.env['GIT_SHA'] ?? null,
-      evidence: evidenceForSnapshot(snapshot, rows, generation, build, serviceProbeRows(queryRows[0]?.service_probe_evidence), sourceQueryEvidence, now),
+      evidence: evidenceForSnapshot(snapshot, currentRows, generation, build, serviceProbeRows(queryRows[0]?.service_probe_evidence), sourceQueryEvidence, now),
       served_build_ids: generation.served_build_ids,
     })
   } catch (error) {

@@ -41,6 +41,8 @@ export async function POST(request: Request) {
         observation_id: observation.id,
         status: observation.status,
         source_state: observation.source_state,
+        source_error_code: observation.source_error_code,
+        affected_asset_ids: observation.affected_asset_ids,
         freshness_state: observation.freshness_state,
         freshness_deadline_at: observation.freshness_deadline_at,
         runtime_liveness: observation.runtime_liveness,

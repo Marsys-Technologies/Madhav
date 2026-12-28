@@ -86,6 +86,16 @@ const wealthScope: ScopeTuple = {
 beforeEach(() => queryMock.mockReset())
 
 describe('query_temporal_activation bounded temporal closure', () => {
+  it.each([0, 7])('distinguishes missing data from a pending date pass for %i undated source rows', async sourceTotal => {
+    routeQueries({ activations: [], totalMatching: 0, sourceTotal, sourceDated: 0 })
+    const result = await handler({ chart_id: CHART_ID, ayanamsha_id: 'lahiri_chitrapaksha', date_from: '2020-01-01', date_to: '2030-01-01' })
+    expect(result.is_error).toBe(false)
+    expect(result.content['activation_count']).toBe(0)
+    expect(result.content['awaiting_activation_dates']).toBe(sourceTotal > 0)
+    expect(result.content['empty_reason']).toMatch(sourceTotal ? /PENDING-W3.*WP-2\.1/ : /No activation rows exist/)
+  })
+
+
   it.each([
     ['partial_defeat_unassessed', 'two_pass_verified'],
     ['contestation_unassessed', 'two_pass_verified'],

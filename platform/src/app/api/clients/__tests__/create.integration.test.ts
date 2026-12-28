@@ -19,7 +19,7 @@
 //   - Multiple charts for different owners are independent
 //   - pyramid_layers ON CONFLICT DO NOTHING (idempotent re-insert)
 //   - Cleanup: test rows are deleted after each test
-//   - DB schema sanity: ayanamsha_registry has the 5 canonical ayanamshas
+//   - DB schema sanity: stored build defaults have the 5 canonical ayanamshas
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { Pool } from 'pg'
@@ -187,7 +187,7 @@ describe.skipIf(!DB_AVAILABLE)('POST /api/clients/create (integration)', () => {
     expect(res.status).toBe(200)
     createdChartIds.push(res.body.id as string)
 
-    const { rows } = await pool.query(`SELECT birth_date, birth_time::text, birth_place FROM charts WHERE id=$1`, [res.body.id])
+    const { rows } = await pool.query(`SELECT birth_date::text, birth_time::text, birth_place FROM charts WHERE id=$1`, [res.body.id])
     expect(rows[0].birth_date).toBe('1984-02-05')
     expect(rows[0].birth_time).toMatch(/^10:43/)
     expect(rows[0].birth_place).toBe('Bhubaneswar')
@@ -370,8 +370,12 @@ describe.skipIf(!DB_AVAILABLE)('POST /api/clients/create (integration)', () => {
 
   // ── Test 17 ─────────────────────────────────────────────────────────────────
 
-  it.skip('ayanamsha_registry dropped in WS-0 (WS-2 pending)', async () => {
-    // ayanamsha_registry table dropped in WS-0. Skip until WS-2 rebuild.
+  it('stores the default ayanamsha on the chart without a registry lookup', async () => {
+    const res = await simulateCreate(pool, makeValidBody({ name: `${TEST_PREFIX}_T17` }))
+    expect(res.status).toBe(200)
+    createdChartIds.push(res.body.id as string)
+    const { rows } = await pool.query('SELECT ayanamsa FROM charts WHERE id=$1', [res.body.id])
+    expect(rows).toEqual([{ ayanamsa: 'lahiri' }])
   })
 
   // ── Test 18 ─────────────────────────────────────────────────────────────────

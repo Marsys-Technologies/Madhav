@@ -334,16 +334,9 @@ export function DataAssetsView({
 
   if (error) {
     return (
-      <div
-        style={{
-          padding: '32px 24px',
-          color: 'var(--marsys-error)',
-          fontFamily: 'var(--ui-stack)',
-          fontSize: '14px',
-        }}
-      >
-        Failed to load registry: {error}
-        {preparation && <button onClick={refetchRegistry} style={{ display: 'block', marginTop: 12 }}>Retry assets</button>}
+      <div className="rounded-xl border border-[var(--folio-divider)] bg-[var(--folio-panel)] p-6 text-[var(--folio-ink)]">
+        <p role="alert">The list of preparation assets could not be loaded.</p>
+        <button type="button" className="mt-3 min-h-11 text-[var(--folio-action)] underline" onClick={refetchRegistry}>Retry assets</button>
       </div>
     )
   }

@@ -186,8 +186,16 @@ describeIf('judgment_query (marsys://tool/L-JUDGMENT/judgment_query) — live DB
       expect(notablyAbsentYogas).toEqual([])
       const naFlags = (content['judgment_flags'] as Array<Record<string, unknown>>).map(f => f['code'])
       expect(naFlags.includes('notably_absent_not_checked')).toBe(naState === 'source_unproven')
-      // yogi/avayogi honestly not_joined (T6/MC-029 computed it; this instrument doesn't fold it in yet)
-      expect(unitByName.get('yogi_avayogi')!['state']).toBe('not_joined')
+      // The wealth instrument now serves selected-build Yogi atoms. Cross-check
+      // the receipt against the actual rows and their reported evidence tiers.
+      const yogi = checklist['wealth_yogi_avayogi'] as Record<string, unknown>
+      const unit = unitByName.get('yogi_avayogi')!
+      expect(yogi.state).toBe('served')
+      expect(unit.state).toBe(yogi.state)
+      expect((yogi.rows as unknown[]).length).toBeGreaterThan(0)
+      expect(unit.count).toBe((yogi.rows as unknown[]).length)
+      expect(unit.verified_count).toBe(yogi.verified_count)
+      expect(unit.tier_breakdown).toEqual(yogi.tier_breakdown)
 
       // ── AC3: the reading_checklist is TRUTHFUL — cross-count each leg's claimed state
       //         against what is actually served in content.checklist ──

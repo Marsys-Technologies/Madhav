@@ -237,14 +237,41 @@ describe('clients/[id] workspace — composition', () => {
     expect(byTestId(doc, 'varga-chart')).not.toBeNull()
   })
 
-  it('places D1 before identity in source order and shows name, birth line and timezone', async () => {
+  it('places identity, readiness and available actions together before the D1 controls', async () => {
     setAccess('all')
     const { doc, html } = await renderPage()
-    expect(html.indexOf('data-testid="varga-chart"')).toBeLessThan(html.indexOf('Test Native'))
+    expect(doc.querySelector('a[href="/dashboard"]')?.textContent).toContain('Back to results')
+    expect(html.indexOf('Test Native')).toBeLessThan(html.indexOf('data-testid="chart-readiness-band"'))
+    expect(html.indexOf('data-testid="chart-readiness-band"')).toBeLessThan(html.indexOf('data-testid="consult-room-card"'))
+    expect(html.indexOf('data-testid="consult-room-card"')).toBeLessThan(html.indexOf('data-testid="varga-chart"'))
+    expect(byTestId(doc, 'consult-room-card')?.getAttribute('aria-describedby')).toBe('consultation-availability')
+    expect(doc.querySelector('#consultation-availability')?.textContent).toMatch(/depends on your question/)
+    expect(byTestId(doc, 'varga-chart')?.querySelector('input[type="range"]')).not.toBeNull()
     expect(doc.querySelector('h1')?.textContent).toBe('Jātaka DarśanaChart Overview')
     expect(doc.querySelector('.j1-chart-info h2')?.textContent).toBe('Test Native')
     expect(doc.body.textContent).toMatch(/06:30 Asia\/Kolkata/)
     expect(doc.body.textContent).toMatch(/Puri/)
+  })
+
+  it.each([
+    ['all', 'super_admin', 6],
+    ['all', 'guest', 6],
+    ['view', 'guest', 5],
+  ] as const)('keeps blocked readings separate from preparation rights for %s', async (permission, role, links) => {
+    setAccess(permission, role)
+    mockReadinessMap.mockResolvedValue(new Map([[TEST_CHART_ID, {
+      ...readinessFixture('failed'), preparationDataUnavailable: true, latestAttemptState: 'completed',
+    }]]))
+    const { doc, html } = await renderPage()
+    expect(doc.querySelector('#consultation-availability')?.textContent).toContain('New readings are paused')
+    expect(byTestId(doc, 'consult-room-card')?.getAttribute('href')).toBe(`/clients/${TEST_CHART_ID}/pariprashna`)
+    const nav = doc.querySelector('nav[aria-label="Chart workspace"]')
+    expect(nav?.querySelectorAll('a')).toHaveLength(links + 1)
+    expect(nav?.querySelector(`a[href="/clients/${TEST_CHART_ID}/pratikruti"]`)).not.toBeNull()
+    expect(nav?.querySelector('[aria-current="page"]')?.getAttribute('href')).toBe(`/clients/${TEST_CHART_ID}`)
+    expect(html.includes('View preparation details')).toBe(links === 6)
+    expect(html.includes('Ask the chart owner')).toBe(links === 5)
+    if (links === 5) expect(html).not.toMatch(/nirmana/i)
   })
 
   it('omits recent conversations and does not fetch them', async () => {

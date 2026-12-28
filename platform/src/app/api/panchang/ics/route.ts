@@ -45,13 +45,7 @@ export async function GET(request: NextRequest) {
   const lon = parseFloat(searchParams.get('lon') ?? String(DEFAULT_LON))
   const chartId = searchParams.get('chart_id') ?? undefined
 
-  // Same cross-tenant guard as POST /api/panchang — see that route for the full
-  // rationale. This proxy also forwards a caller-supplied chart_id to the
-  // sidecar, whose _fetch_native_context reads the chart's birth row and trusts
-  // "the proxy" to have authorized it. Contained today only because
-  // ics_builder.ts happens never to render native_context; guarding here removes
-  // the dependency on that downstream silence. `chart_id` is optional, and the
-  // chart_id-less calendar stays open to any authenticated caller.
+  // Keep chart authorization at the route. Calendar timing requires no birth data.
   if (chartId !== undefined) {
     if (chartId.trim() === '') return res.badRequest('chart_id must be a non-empty string')
     const denied = await requireChartPermission({ uid: user.uid, chartId, access: 'read' })
@@ -70,7 +64,7 @@ export async function GET(request: NextRequest) {
         'Content-Type': 'application/json',
         'x-api-key': SIDECAR_KEY,
       },
-      body: JSON.stringify({ date, lat, lon, tz_offset_minutes: DEFAULT_TZ, chart_id: chartId }),
+      body: JSON.stringify({ date, lat, lon, tz_offset_minutes: DEFAULT_TZ }),
     })
     if (!sidecarRes.ok) {
       return res.internal(`Panchang engine returned HTTP ${sidecarRes.status}`)
@@ -89,10 +83,15 @@ export async function GET(request: NextRequest) {
     return res.internal(`Failed to parse panchang: ${msg}`)
   }
 
+  if (panchangRaw.ok !== true || panchang.date !== date || panchang.lat !== lat || panchang.lon !== lon) {
+    return res.sidecarDown()
+  }
+
   // Build ICS
   let icsContent: string
   try {
     icsContent = buildDayIcs(panchang, locLabel)
+    if (!icsContent.includes('BEGIN:VEVENT')) return res.sidecarDown()
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'ICS build failed'
     return res.internal(`ICS generation failed: ${msg}`)

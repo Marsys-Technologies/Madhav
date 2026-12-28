@@ -6,7 +6,7 @@ import { AssetTable } from '../AssetTable'
 
 vi.mock('../LiveBuildGraph', () => ({ LiveBuildGraph: vi.fn(() => <div data-testid="retained-graph-boundary" />) }))
 vi.mock('../AssetTable', () => ({ AssetTable: vi.fn(() => <div data-testid="retained-assets-boundary" />) }))
-const props = { chartId: 'synthetic-chart', chartName: 'Synthetic', birthDate: '', birthTime: '', birthPlace: '' }
+const props = { canStop: true, chartId: 'synthetic-chart', chartName: 'Synthetic', birthDate: '', birthTime: '', birthPlace: '' }
 const build = (status: string) => ({ build_id: 'previous-run', status, created_at: '2026-01-01T00:00:00Z', ayanamshas: ['synthetic-frame'] })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
@@ -21,7 +21,7 @@ describe('current and retained status disclosure', () => {
     render(<CockpitShell {...props} latestBuild={build(state)} />)
     expect(screen.getAllByText(label)).toHaveLength(2)
     expect(fetch).not.toHaveBeenCalled()
-    expect(screen.getByTestId('retained-graph-boundary')).toBeTruthy()
+    expect(screen.queryByTestId('retained-graph-boundary')).toBeNull()
   })
 
   it('preserves the initial no-build state and available build action', () => {
@@ -72,7 +72,7 @@ describe('latest build lookup availability', () => {
     expect(screen.queryByText('IDLE')).toBeNull()
     expect(screen.queryByText('No builds yet.')).toBeNull()
     expect(screen.queryByText('No prior builds.')).toBeNull()
-    expect(screen.getByText('Build history is unavailable.')).toBeTruthy()
+    expect(screen.queryByText('Build History')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Build Chart' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Continue Build' })).toBeNull()
@@ -102,9 +102,9 @@ describe('authoritative refreshed snapshots on the same Shell', () => {
     const assetsBefore = vi.mocked(AssetTable).mock.calls.length
     render(<CockpitShell {...props} latestBuild={null} latestBuildUnavailable />)
     expect(vi.mocked(LiveBuildGraph).mock.calls.length).toBe(graphBefore)
-    fireEvent.click(screen.getByRole('button', { name: 'Assets' }))
+    expect(screen.queryByRole('button', { name: 'Assets' })).toBeNull()
     expect(vi.mocked(AssetTable).mock.calls.length).toBe(assetsBefore)
-    expect(screen.getByText('Build details are temporarily unavailable.')).toBeTruthy()
+    expect(screen.getByText(/Latest build status is temporarily unavailable/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Build Chart' })).toBeNull()
   })
 
@@ -115,7 +115,7 @@ describe('authoritative refreshed snapshots on the same Shell', () => {
     expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy()
     expect(screen.queryByText('IDLE')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Build Chart' })).toBeNull()
-    expect(screen.getByTestId('retained-graph-boundary')).toBeTruthy()
+    expect(screen.queryByTestId('retained-graph-boundary')).toBeNull()
   })
 
   it('makes a refreshed failure authoritative over the prior paused run and Stop control', () => {
@@ -152,15 +152,11 @@ describe('authoritative refreshed snapshots on the same Shell', () => {
     expect(screen.queryByText('PENDING')).toBeNull()
   })
 
-  it('keeps the selected tab across server snapshot transitions', () => {
-    const view = render(<CockpitShell {...props} latestBuild={build('paused')} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Assets' }))
-    expect(screen.getByTestId('retained-assets-boundary')).toBeTruthy()
-    view.rerender(<CockpitShell {...props} latestBuild={null} latestBuildUnavailable />)
-    expect(screen.queryByTestId('retained-assets-boundary')).toBeNull()
-    view.rerender(<CockpitShell {...props} latestBuild={build('running')} />)
-    expect(screen.getByTestId('retained-assets-boundary')).toBeTruthy()
-    expect(screen.queryByTestId('retained-graph-boundary')).toBeNull()
+  it.each(['planned','running','paused'])('keeps run status but withholds Stop from owners when %s', state => {
+    render(<CockpitShell {...props} canStop={false} latestBuild={build(state)} />)
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
+    expect(screen.getByText(/Only an administrator/)).toBeTruthy()
+    expect(screen.queryByText(/Live Graph|By Ayanamsha|Event Log|Data Preview|Assets/)).toBeNull()
   })
 
   it('ignores a late action acknowledgment from the previous chart snapshot', async () => {

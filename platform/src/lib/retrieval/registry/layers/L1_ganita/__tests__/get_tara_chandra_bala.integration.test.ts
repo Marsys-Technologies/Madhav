@@ -19,7 +19,7 @@ const describeIf = INTEGRATION ? describe : describe.skip
 
 describeIf('get_tara_chandra_bala (marsys://tool/L1/get_tara_chandra_bala) — F-B28 real total_matching, live DB', () => {
   it(`[${NATIVE_CHART_ID}] a small limit genuinely truncates — more_available must be true, not silently hidden`, async () => {
-    const result = await getTaraChanndraBalaCapability.handler({ chart_id: NATIVE_CHART_ID, limit: 50 }, undefined)
+    const result = await getTaraChanndraBalaCapability.handler({ chart_id: NATIVE_CHART_ID, ayanamsha_id: 'all', limit: 50 }, undefined)
     expect(result.is_error).toBe(false)
     const content = result.content as Record<string, unknown>
     const rows = content['rows'] as unknown[]
@@ -27,6 +27,19 @@ describeIf('get_tara_chandra_bala (marsys://tool/L1/get_tara_chandra_bala) — F
     expect(rows.length).toBe(50)
     expect(content['total_matching']).toBeGreaterThan(50)
     expect(content['more_available']).toBe(true)
+
+    // The historical truncation case spans all ayanamshas. Also walk the
+    // current primary view and check that its last page terminates.
+    const primary = { chart_id: NATIVE_CHART_ID, limit: 10 }
+    const first = await getTaraChanndraBalaCapability.handler(primary, undefined)
+    expect(first.is_error).toBe(false)
+    const head = first.content as { total_matching: number; more_available: boolean }
+    expect(head.total_matching).toBeGreaterThan(primary.limit)
+    expect(head.more_available).toBe(true)
+    const last = await getTaraChanndraBalaCapability.handler({ ...primary, offset: head.total_matching - 1 }, undefined)
+    expect(last.is_error).toBe(false)
+    expect(last.content).toMatchObject({ more_available: false, total_matching: head.total_matching })
+    expect((last.content as { rows: unknown[] }).rows).toHaveLength(1)
   })
 
   it(`[${NATIVE_CHART_ID}] the default limit=200 reaches the true total (195 rows) with more_available:false`, async () => {

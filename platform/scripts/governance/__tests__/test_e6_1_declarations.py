@@ -336,11 +336,12 @@ NARR_CITES = {
                   (_L + "L3_kala/query_dasha_dossier.ts", 94, "dossier, quality")],
     "ph_nimitta": [(_SC + "services/ph_nimitta/engine.py", 237, "def as_text"), (_SC + "services/ph_nimitta/engine.py", 552, "falsifier=sf.as_text()"),
                    (_WR + "ph_nimitta.py", 279, "a.falsifier"), (_L + "L4_phala/query_predictive_anchors.ts", 137, "falsifier, source_citation")],
-    "ph_rectification": [(_SC + "services/ph_rectification/engine.py", 555, "firewall_note = ("),
-                         (_WR + "ph_rectification/__init__.py", 74, 'flags["load_bearing_note"] = ('),
-                         (_WR + "ph_rectification/__init__.py", 392, "[basis={basis}] {best.leakage_firewall_note}"),
-                         (_L + "L4_phala/query_phala_calibration.ts", 648, "judgment_flags"),
-                         (_L + "L4_phala/query_phala_calibration.ts", 650, "leakage_firewall_note")],
+    "ph_rectification": [(_SC + "services/ph_rectification/engine.py", 463, 'firewall_note = ('),
+                         (_WR + "ph_rectification/__init__.py", 32, 'flags["load_bearing_note"] = ('),
+                         (_WR + "ph_rectification/__init__.py", 279, '{best.leakage_firewall_note}'),
+                         (_WR + "ph_rectification/__init__.py", 258, 'INSERT INTO phala_rectification_best'),
+                         (_L + "L4_phala/query_phala_calibration.ts", 616, 'FROM phala_rectification WHERE'),
+                         (_L + "L4_phala/query_phala_calibration.ts", 632, "method: 'sign_stability_only'")],
     "bo_pratijna": [(_WR + "bo_pratijna_v4_engine.py", 310, 'f"sign={sign_number} matches exaltation_sign"'),
                     (_WR + "bo_pratijna_v4_engine.py", 410, "naisargika-only (tatkalika unavailable)"),
                     (_WR + "bo_pratijna_v4_engine.py", 425, "naisargika({graha}->{need.sign_lord})"),
@@ -374,7 +375,7 @@ NARR_CITES = {
                           (_WR + "bo_laksana.py", 4041, "_CONTRADICTS_SQL"), (_WR + "bo_laksana.py", 4100, "class BoLaksanaRerankWriter"),
                           (_WR + "bo_laksana.py", 4155, "payload = _rerank_payload("), (_WR + "bo_laksana.py", 4158, "SET graph_node_strength_contribution_jsonb"),
                           (_WR + "bo_laksana.py", 4222, "SET valence = %s, valence_source = %s"), (_WR + "bo_laksana.py", 4233, "notes=("),
-                          (_L + "L2_bodha/query_signals.ts", 571, "bodha_msr_signals")],
+                          (_L + "L2_bodha/query_signals.ts", 582, "bodha_msr_signals")],
     "ph_phaladesa": [(_WR + "ph_phaladesa.py", 94, "def _build_deterministic_narration"), (_WR + "ph_phaladesa.py", 103, "domain rests on {rec.anchor_count}"),
                      (_WR + "ph_phaladesa.py", 107, "No predictive anchors were derived"), (_WR + "ph_phaladesa.py", 110, "assessed magnitude of effect"),
                      (_WR + "ph_phaladesa.py", 113, "win = f"), (_WR + "ph_phaladesa.py", 115, "peaking around {rec.peak_date}"),
@@ -1293,7 +1294,7 @@ CITATION_DECISIONS = json.loads(r"""
   ],
   "served": [
    "platform/src/lib/retrieval/registry/layers/L2_bodha/query_signals.ts",
-   142,
+   143,
    "'verification_pass_status', "
   ],
   "fields": [
@@ -1332,7 +1333,7 @@ CITATION_DECISIONS = json.loads(r"""
   ],
   "served": [
    "platform/src/lib/retrieval/registry/layers/L2_bodha/query_signals.ts",
-   142,
+   143,
    "'verification_pass_status', "
   ],
   "fields": [
@@ -1377,7 +1378,7 @@ CITATION_DECISIONS = json.loads(r"""
   ],
   "served": [
    "platform/src/lib/retrieval/registry/layers/L2_bodha/query_signals.ts",
-   142,
+   143,
    "'verification_pass_status', "
   ],
   "fields": [
@@ -3239,7 +3240,7 @@ def test_committed_read_evidence_repoints_and_kinds():
     decl = _decl()
     L = "platform/src/lib/retrieval/registry/layers/"
     want = {
-        "bo_sangati": L + "L2_bodha/query_domain_reading.ts:831",
+        "bo_sangati": L + "L2_bodha/query_domain_reading.ts:832",
         "ka_gochara": "platform-mcp/src/tools/retrieval/register_gochara_windows.ts:1888",
         "mi_bhavisya": L + "L5_mimamsa/query_predictions.ts:138",
         "ph_nimitta": L + "L4_phala/query_predictive_anchors.ts:139",

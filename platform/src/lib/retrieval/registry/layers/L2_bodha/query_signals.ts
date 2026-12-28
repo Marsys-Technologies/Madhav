@@ -52,6 +52,7 @@
  * but are outside design §27.4's named 4-paradigm vocabulary — not exposed through this facet.
  */
 
+import { isSignalValence, SIGNAL_VALENCES } from '@/lib/retrieval/signal_valence'
 import type { CapabilityDescriptor } from '../../types'
 import { query } from '@/lib/db/client'
 import { AYANAMSHA_SERVE_ORDER } from '../../constants'
@@ -437,6 +438,12 @@ export const querySignalsCapability: CapabilityDescriptor = {
         is_error: true,
       }
     }
+    // The existing MCP primitive accepts this optional filter. Keep its compatibility
+    // parameter separate from the published general retrieval tool schema.
+    const valence = args['valence']
+    if (valence !== undefined && !isSignalValence(valence)) {
+      return { content: { error: `Use a signal valence of ${SIGNAL_VALENCES.join(', ')}.` }, is_error: true }
+    }
     const paradigm = paradigmRaw as (typeof PARADIGM_VALUES)[number] | undefined
 
     // Lane 5 (§N.6): which of ratification_factor/valence_source actually exist on
@@ -457,7 +464,7 @@ export const querySignalsCapability: CapabilityDescriptor = {
       domain: args['domain'], source_subsystem: args['source_subsystem'],
       signal_type_class: args['signal_type_class'], producer_asset_id: args['producer_asset_id'], min_salience: args['min_salience'],
       lel_enabled: args['lel_enabled'], top_k: args['top_k'], offset: args['offset'],
-      semantic_query: args['semantic_query'], paradigm,
+      semantic_query: args['semantic_query'], paradigm, valence,
       projection: projection.serve ?? '*', priors_version: PRIORS_VERSION,
       signal_verification_contract_version: SIGNAL_VERIFICATION_CONTRACT_VERSION })
     const _cached = cacheGet(_cacheKey)
@@ -490,6 +497,10 @@ export const querySignalsCapability: CapabilityDescriptor = {
       if (domain) {
         filters.push(`$${p++} = ANY(m.domains_affected_array)`)
         params.push(domain)
+      }
+      if (valence !== undefined) {
+        filters.push(`m.valence = $${p++}`)
+        params.push(valence)
       }
       if (source_subsystem) {
         filters.push(`m.source_subsystem = $${p++}`)
@@ -570,7 +581,7 @@ export const querySignalsCapability: CapabilityDescriptor = {
           SELECT m.verification_pass_status, ${SIGNAL_COLUMNS}
           FROM bodha_msr_signals m
           WHERE ${filters.join(' AND ')}
-          ORDER BY m.computed_salience DESC NULLS LAST, ${ayanamshaServeOrderBy('m.ayanamsha_id')}
+          ORDER BY m.computed_salience DESC NULLS LAST, ${ayanamshaServeOrderBy('m.ayanamsha_id')}, m.signal_id ASC
           LIMIT $${pBase}`
 
         const paramsB = [...params, CLASS_FORCED_TYPES, CLASS_FORCED_LIMIT]
@@ -579,7 +590,7 @@ export const querySignalsCapability: CapabilityDescriptor = {
           FROM bodha_msr_signals m
           WHERE ${filters.join(' AND ')}
             AND m.signal_type_class = ANY($${pBase})
-          ORDER BY m.computed_salience DESC NULLS LAST, ${ayanamshaServeOrderBy('m.ayanamsha_id')}
+          ORDER BY m.computed_salience DESC NULLS LAST, ${ayanamshaServeOrderBy('m.ayanamsha_id')}, m.signal_id ASC
           LIMIT $${pBase + 1}`
 
         const [rA, rB] = await Promise.all([query(sqlA, paramsA), query(sqlB, paramsB)])
@@ -601,7 +612,7 @@ export const querySignalsCapability: CapabilityDescriptor = {
           SELECT m.verification_pass_status, ${SIGNAL_COLUMNS}
           FROM bodha_msr_signals m
           WHERE ${filters.join(' AND ')}
-          ORDER BY m.computed_salience DESC NULLS LAST, ${ayanamshaServeOrderBy('m.ayanamsha_id')}
+          ORDER BY m.computed_salience DESC NULLS LAST, ${ayanamshaServeOrderBy('m.ayanamsha_id')}, m.signal_id ASC
           LIMIT ${topKPh} OFFSET ${offsetPh}`
         const result = await query(sql, params)
         rawRows = result.rows
@@ -823,6 +834,7 @@ export const querySignalsCapability: CapabilityDescriptor = {
       const empty_reason = signals.length === 0
         ? `No bodha_msr_signals rows matched for chart ${chart_id}` +
           (domain ? ` domain='${domain}'` : '') +
+          (valence ? ` valence='${valence}'` : '') +
           (source_subsystem ? ` source_subsystem='${source_subsystem}'` : '') +
           (signal_type_class ? ` signal_type_class='${signal_type_class}'` : '') +
           (producer_asset_id ? ` producer_asset_id='${producer_asset_id}'` : '') +
@@ -875,7 +887,7 @@ export const querySignalsCapability: CapabilityDescriptor = {
                 'domain rankings (which use domain-scoped composite ranking). Pass `domain` to reconcile ' +
                 'the surfaces; the salience top-k is not a domain-relevance answer.',
             },
-        filters:  { domain, source_subsystem, signal_type_class, producer_asset_id: producer_asset_id ?? null, min_salience, lel_enabled, top_k, offset, paradigm: paradigm ?? null,
+        filters:  { domain, ...(valence ? { valence } : {}), source_subsystem, signal_type_class, producer_asset_id: producer_asset_id ?? null, min_salience, lel_enabled, top_k, offset, paradigm: paradigm ?? null,
           projection: projection.serve === null ? '*' : projection.serve },
         semantic_fallback: semantic_query ? 'Semantic embedding not available at query time — salience-ranked fallback used. Full vector search requires Vertex embedding of the query string.' : undefined,
         provenance: {

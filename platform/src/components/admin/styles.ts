@@ -22,7 +22,7 @@ export const adminDialog =
 export const adminLabel = 'text-[11px] uppercase tracking-[0.18em] text-muted-foreground'
 
 export const adminTableTh =
-  'px-4 py-3 text-left text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground'
+  'px-4 py-3 text-left text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--folio-muted)]'
 
 export const adminTableTd = 'px-4 py-3 text-sm text-brand-gold-cream'
 

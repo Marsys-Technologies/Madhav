@@ -57,6 +57,15 @@ describe('ProgrammeOverview', () => {
     expect(screen.queryByText('0%')).not.toBeInTheDocument()
   })
 
+  it('shows no counts or percentage when the denominator cannot be applied', () => {
+    const snapshot = snapshotFixture()
+    snapshot.progress = { ...snapshot.progress, denominator_status: 'reconciling', assets_total: null }
+    render(<ProgrammeOverview snapshot={snapshot} />)
+    expect(screen.getByText('Awaiting a verified denominator')).toBeVisible()
+    expect(screen.queryByText(/assets frozen/)).not.toBeInTheDocument()
+    expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow')
+  })
+
   it('discloses excluded assets so a 100%-reading bar cannot hide (128-K)/128 frozen', () => {
     const snapshot = snapshotFixture()
     snapshot.programme = { ...snapshot.programme, excluded_assets: 12 }

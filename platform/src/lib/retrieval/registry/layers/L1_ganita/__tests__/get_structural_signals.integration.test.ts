@@ -99,9 +99,9 @@ describeIf('get_structural_signals (marsys://tool/L1/get_structural) — live DB
     }
   })
 
-  it('nakshatra_co_tenancy (1 live row) is reachable via the relational domain filter', async () => {
+  it('nakshatra_co_tenancy (1 live row) is reachable at its stored ayanamsha', async () => {
     const result = await getStructuralSignalsCapability.handler(
-      { chart_id: NATIVE_CHART_ID, categories: ['nakshatra_co_tenancy'], limit: 2000 },
+      { chart_id: NATIVE_CHART_ID, categories: ['nakshatra_co_tenancy'], ayanamsha_id: 'all', limit: 2000 },
       undefined,
     )
     expect(result.is_error).toBe(false)
@@ -109,6 +109,7 @@ describeIf('get_structural_signals (marsys://tool/L1/get_structural) — live DB
     const rows = content['rows'] as Array<Record<string, unknown>>
     expect(rows.length).toBe(1)
     expect(rows[0]!['fact_category']).toBe('nakshatra_co_tenancy')
+    expect(rows[0]!['ayanamsha_id']).toBe('surya_siddhanta_classical')
   })
 
   it('the dosha domain filter returns only kendradhipati_dosha rows', async () => {

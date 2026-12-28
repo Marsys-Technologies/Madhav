@@ -13,7 +13,7 @@ import {
   type NirmanaElevationManifest,
   type NirmanaRegistryContractRow,
 } from './definitions'
-import { buildNirmanaBaselineCandidate } from './monitor'
+import { buildNirmanaBaselineCandidate, CANDIDATE_ERRORS, programmeRegistryRows, unresolvedExecutionAssetIds } from './monitor'
 import {
   POST_L5_STAGE_IDS,
   PRE_L0_STAGE_IDS,
@@ -54,7 +54,7 @@ type SourceId = Exclude<RawSourceId, 'asset_labels' | 'monitor_observations'> | 
 const INGRESS_WRITER = 'nirmana_evidence_ingress_writer'
 const CONTROL_WRITER = 'nirmana_campaign_control_writer'
 
-function hasTrustedCampaignWriter(event: NirmanaElevationRawSources['campaign_events'][number]): boolean {
+export function hasTrustedCampaignWriter(event: NirmanaElevationRawSources['campaign_events'][number]): boolean {
   return event.writer_identity === (event.source_kind === 'server_reconstructed' ? INGRESS_WRITER : CONTROL_WRITER)
 }
 
@@ -141,14 +141,29 @@ async function loadSource<K extends RawSourceId>(sourceId: K, sql: string): Prom
   }
 }
 
-/** Only primary build tables plus tracker-owned evidence tables feed this projection. */
-export async function loadNirmanaElevationRawSources(): Promise<NirmanaElevationRawSources> {
-  const registry = await loadSource('asset_registry', `SELECT asset_id, sanskrit_name, english_name, english_description, layer, scope, sort_order, has_writer,
+export const PROGRAMME_READS = {
+  asset_registry: `SELECT asset_id, sanskrit_name, english_name, english_description, layer, scope, sort_order, has_writer,
     asset_type, asset_kind, catalog_status, is_active, COALESCE(depends_on, '{}') AS depends_on,
     target_table, count_sql, integrity_check_sql, health_probe, natural_key_partition,
     superseded_by, data_disposition, dead_flag,
     ${runtimeEvidenceSql('asset_registry')}
-    FROM asset_registry ORDER BY layer, sort_order, asset_id`)
+    FROM asset_registry ORDER BY layer, sort_order, asset_id`,
+  campaign_definitions: `SELECT campaign_id, definition_revision, definition_status, manifest, manifest_sha256, created_at, superseded_at
+    FROM nirmana_evidence.nirmana_elevation_campaign_definitions
+    WHERE campaign_id = 'nirmana-elevation'
+    ORDER BY superseded_at IS NULL DESC, created_at DESC, definition_revision DESC`,
+  campaign_events: `SELECT event_id, idempotency_key, campaign_id, definition_revision, event_type, entity_type, entity_id, layer, evidence_payload, source_kind, source_ref, observed_at, recorded_at, writer_identity FROM nirmana_evidence.nirmana_elevation_campaign_events WHERE campaign_id = 'nirmana-elevation' ORDER BY recorded_at ASC, event_id ASC`,
+  asset_labels: `SELECT campaign_id, definition_revision, catalogue_revision, asset_id,
+       sanskrit_name, english_name, description, legacy_aliases,
+       source_ref, label_digest, recorded_at
+  FROM nirmana_evidence.nirmana_elevation_asset_labels
+ WHERE campaign_id = 'nirmana-elevation'
+ ORDER BY catalogue_revision, asset_id`,
+} as const
+
+/** Only primary build tables plus tracker-owned evidence tables feed this projection. */
+export async function loadNirmanaElevationRawSources(): Promise<NirmanaElevationRawSources> {
+  const registry = await loadSource('asset_registry', PROGRAMME_READS.asset_registry)
   const throughput = await loadSource('asset_throughput', `SELECT DISTINCT ON (asset_id, chart_id) asset_id, chart_id, state, last_built_at FROM asset_throughput ORDER BY asset_id, chart_id, last_built_at DESC NULLS LAST`)
   const runs = await loadSource('build_runs', `SELECT id, chart_id, action, state, current_asset_id, created_at, started_at, triggered_by,
     plan_manifest #>> '{campaign_control,campaign_id}' AS campaign_id,
@@ -156,17 +171,9 @@ export async function loadNirmanaElevationRawSources(): Promise<NirmanaElevation
     FROM build_runs ORDER BY created_at DESC`)
   const runAssets = await loadSource('build_run_assets', `SELECT bra.run_id, bra.asset_id, bra.position, bra.state, bra.started_at, bra.ended_at, bra.error FROM build_run_assets bra JOIN build_runs br ON br.id = bra.run_id ORDER BY br.created_at DESC, br.id DESC, bra.position ASC, bra.asset_id ASC`)
   const substeps = await loadSource('build_substep_progress', `SELECT bsp.chart_id, bsp.asset_id, COUNT(*)::text AS committed, MAX(bsp.completed_at) AS last_progress_at FROM build_substep_progress bsp WHERE EXISTS (SELECT 1 FROM build_runs br WHERE br.chart_id = bsp.chart_id AND br.state IN ('planned', 'running', 'paused')) GROUP BY bsp.chart_id, bsp.asset_id`)
-  const definitions = await loadSource('campaign_definitions', `SELECT campaign_id, definition_revision, definition_status, manifest, manifest_sha256, created_at, superseded_at
-    FROM nirmana_evidence.nirmana_elevation_campaign_definitions
-    WHERE campaign_id = 'nirmana-elevation'
-    ORDER BY superseded_at IS NULL DESC, created_at DESC, definition_revision DESC`)
-  const events = await loadSource('campaign_events', `SELECT event_id, idempotency_key, campaign_id, definition_revision, event_type, entity_type, entity_id, layer, evidence_payload, source_kind, source_ref, observed_at, recorded_at, writer_identity FROM nirmana_evidence.nirmana_elevation_campaign_events WHERE campaign_id = 'nirmana-elevation' ORDER BY recorded_at ASC, event_id ASC`)
-  const labels = await loadSource('asset_labels', `SELECT campaign_id, definition_revision, catalogue_revision, asset_id,
-       sanskrit_name, english_name, description, legacy_aliases,
-       source_ref, label_digest, recorded_at
-  FROM nirmana_evidence.nirmana_elevation_asset_labels
- WHERE campaign_id = 'nirmana-elevation'
- ORDER BY catalogue_revision, asset_id`)
+  const definitions = await loadSource('campaign_definitions', PROGRAMME_READS.campaign_definitions)
+  const events = await loadSource('campaign_events', PROGRAMME_READS.campaign_events)
+  const labels = await loadSource('asset_labels', PROGRAMME_READS.asset_labels)
   const monitor = await loadSource('monitor_observations', `SELECT id, observed_at, status, affected_asset_ids,
        current_definition_sha256, candidate_definition_sha256, registry_identity_sha256, registry_contract_sha256, candidate_catalogue_sha256,
        source_state, source_observed_at, freshness_state, freshness_deadline_at,
@@ -312,8 +319,13 @@ function projectProgramSync(
       && freshnessDeadlineAt !== null
       && Date.parse(generatedAt) <= Date.parse(freshnessDeadlineAt)
       ? 'fresh' as const : 'stale' as const
+  // Only surface fixed messages. Historical generic failures do not prove
+  // which operation failed, even when the current registry is inconsistent.
+  const candidateCode = unavailable && (latest.source_error_code === 'NIRMANA_UNRESOLVED_OBLIGATION'
+    || latest.source_error_code === 'NIRMANA_CANDIDATE_INVALID') ? latest.source_error_code : null
+  const monitorGap = candidateCode ? CANDIDATE_ERRORS[candidateCode] : PROGRAM_SYNC_GAPS[status]
   const gaps = [
-    ...(PROGRAM_SYNC_GAPS[status] ? [PROGRAM_SYNC_GAPS[status]!] : []),
+    ...(monitorGap ? [monitorGap] : []),
     ...(state === 'stale' ? ['The program monitor observation is stale; synchronization status may be outdated.'] : []),
   ]
   return {
@@ -331,8 +343,8 @@ function projectProgramSync(
     source: {
       source_id: 'program_monitor', provenance: SOURCE_PROVENANCE.program_monitor,
       state, observed_at: sourceObservedAt, age_seconds: ageSeconds,
-      error_code: unavailable ? 'NIRMANA_SOURCE_UNAVAILABLE' : null,
-      error_message: unavailable ? 'Authoritative source is unavailable.' : null,
+      error_code: candidateCode ?? (unavailable ? 'NIRMANA_SOURCE_UNAVAILABLE' : null),
+      error_message: candidateCode ? CANDIDATE_ERRORS[candidateCode] : unavailable ? 'Authoritative source is unavailable.' : null,
     },
     gaps,
   }
@@ -351,8 +363,8 @@ function canonicalRawLabelDigest(labels: NirmanaElevationRawSources['asset_label
     .sort((left, right) => left.asset_id.localeCompare(right.asset_id)))
 }
 
-function selectAcceptedLabels(
-  raw: NirmanaElevationRawSources,
+export function selectAcceptedLabels(
+  raw: Pick<NirmanaElevationRawSources, 'campaign_events' | 'asset_labels'>,
   definition: NirmanaElevationRawSources['campaign_definitions'][number] | undefined,
 ): {
   labelsById: Map<string, NirmanaElevationRawSources['asset_labels'][number]>
@@ -448,17 +460,48 @@ function contiguousStageSpine(events: NirmanaElevationRawSources['campaign_event
   return { currentStage, enteredAt, enteredReceiptTime, exitedAt, contradictions }
 }
 
-function validManifest(definition: NirmanaElevationRawSources['campaign_definitions'][number] | undefined, registryById: Map<string, NirmanaElevationRawSources['asset_registry'][number]>): NirmanaElevationManifest | null {
-  if (!definition || definition.definition_status !== 'frozen') return null
+function resolveManifest(
+  definition: ReturnType<typeof currentDefinition>,
+  registry: NirmanaElevationRawSources['asset_registry'],
+): { manifest: NirmanaElevationManifest | null; conflict: string | null } {
+  if (!definition || definition.definition_status !== 'frozen') return { manifest: null, conflict: null }
   const parsed = parseFreezableNirmanaElevationManifest(definition.manifest)
-  if (!parsed) return null
-  if (canonicalManifestDigest(parsed) !== definition.manifest_sha256) return null
-  try {
-    assertManifestMatchesRegistryIdentity(parsed, [...registryById.values()])
-  } catch {
-    return null
+  if (!parsed) return { manifest: null, conflict: 'The stored frozen definition failed manifest validation.' }
+  if (canonicalManifestDigest(parsed) !== definition.manifest_sha256) {
+    return { manifest: null, conflict: 'The frozen manifest digest differs from the stored digest.' }
   }
-  return parsed
+  try {
+    assertManifestMatchesRegistryIdentity(parsed, registry)
+    return { manifest: parsed, conflict: null }
+  } catch {
+    // Explain identity drift even if unresolved execution obligations prevent
+    // constructing a replacement. Neither population is a usable denominator.
+    const frozen = new Map(parsed.assets.map((asset) => [asset.asset_id, asset]))
+    let population: NirmanaRegistryContractRow[]
+    try {
+      population = programmeRegistryRows(registry)
+    } catch {
+      return { manifest: null, conflict: 'The registry failed the campaign exclusion checks. Review the governed registry rules.' }
+    }
+    const live = new Map(population.map((row) => [row.asset_id, row]))
+    const unresolved = unresolvedExecutionAssetIds(population)
+    const added = [...live.keys()].filter((id) => !frozen.has(id)).sort()
+    const removed = [...frozen.keys()].filter((id) => !live.has(id)).sort()
+    const changed = [...frozen.keys()].filter((id) => {
+      const row = live.get(id)
+      const asset = frozen.get(id)!
+      return row && (layerIdForRegistry(row.layer) !== asset.layer
+        || stableJson([...(row.depends_on ?? [])].sort()) !== stableJson([...(asset.depends_on ?? [])].sort()))
+    }).sort()
+    const conflict = [
+      `The frozen manifest digest verified, but the registry differs. Frozen asset count: ${frozen.size}. Registry count after exclusions: ${live.size}.`,
+      ...(added.length ? [`Registry only (${added.length}): ${added.join(', ')}.`] : []),
+      ...(removed.length ? [`Manifest only (${removed.length}): ${removed.join(', ')}.`] : []),
+      ...(changed.length ? [`Changed layer or dependencies (${changed.length}): ${changed.join(', ')}.`] : []),
+      ...(unresolved.length ? [`Unresolved execution obligations in the current registry (${unresolved.length}): ${unresolved.join(', ')}.`] : []),
+    ].join('\n')
+    return { manifest: null, conflict }
+  }
 }
 
 function runTimestamp(run: NirmanaElevationRawSources['build_runs'][number]): number {
@@ -901,7 +944,7 @@ export function projectNirmanaElevationSnapshot(raw: NirmanaElevationRawSources,
   const programProjection = projectProgramSync(raw.monitor_observations ?? [], generated_at, supersession)
   const rawWithLabels = raw.asset_labels ? raw : { ...raw, asset_labels: [] }
   const registryById = new Map(raw.asset_registry.map((asset) => [asset.asset_id, asset]))
-  const manifest = validManifest(definition, registryById)
+  const { manifest, conflict: manifestConflict } = resolveManifest(definition, raw.asset_registry)
   const manifestAssets = manifest?.assets ?? null
   const manifestById = new Map((manifestAssets ?? []).map((asset) => [asset.asset_id, asset]))
   const campaignEvents = definition ? raw.campaign_events
@@ -1139,11 +1182,13 @@ export function projectNirmanaElevationSnapshot(raw: NirmanaElevationRawSources,
   })
   const runAuthorizations = acceptedRunAuthorizations(raw, campaignEvents, manifest)
   const stageContradictions = [
+    ...(manifestConflict ? [manifestConflict] : []),
     ...stageProjection.contradictions,
     ...stageSpine.contradictions,
     ...runAuthorizations.contradictions,
     ...freezeOrderContradictions,
   ]
+  const unverifiedStages: NirmanaStageId[] = []
   const completedStages = new Set<NirmanaStageId>()
   let priorStageComplete = true
   for (const stageId of NIRMANA_STAGE_IDS) {
@@ -1155,16 +1200,22 @@ export function projectNirmanaElevationSnapshot(raw: NirmanaElevationRawSources,
     const reached = currentStageIndex >= NIRMANA_STAGE_IDS.indexOf(stageId)
     const transitionedOut = stageSpine.exitedAt.has(stageId)
     const complete: boolean = stageId === 'COMPLETE' ? reached && priorStageComplete : priorStageComplete && gateSatisfied && transitionedOut
-    if (transitionedOut && (!priorStageComplete || !gateSatisfied)) {
+    if (transitionedOut && !definitionIsFrozen && (stageId === 'DENOMINATOR_FROZEN' || !priorStageComplete)) {
+      unverifiedStages.push(stageId)
+    } else if (transitionedOut && (!priorStageComplete || !gateSatisfied)) {
       stageContradictions.push(`Accepted transition left ${stageId} before its governed completion evidence was satisfied.`)
     }
     if (complete) completedStages.add(stageId)
     priorStageComplete = complete
   }
+  const stageGaps = unverifiedStages.length
+    ? [`The denominator must be reconciled before the recorded transitions out of these stages can be verified: ${unverifiedStages.join(', ')}.`]
+    : []
+  const stageBlockers = [...stageContradictions, ...stageGaps]
   const stages = stageProjection.stages.map((stage) => {
     const completed = completedStages.has(stage.stage_id)
     const active = currentStage === stage.stage_id && !completed
-    const blocked = active && stageContradictions.length > 0
+    const blocked = active && stageBlockers.length > 0
     return {
       ...stage,
       state: completed ? 'completed' as const : blocked ? 'blocked' as const : active ? 'active' as const
@@ -1172,7 +1223,7 @@ export function projectNirmanaElevationSnapshot(raw: NirmanaElevationRawSources,
       completed_at: completed
         ? stage.stage_id === 'COMPLETE' ? stageSpine.enteredAt.get(stage.stage_id) ?? null : stageSpine.exitedAt.get(stage.stage_id) ?? null
         : null,
-      blocked_reason: blocked ? stageContradictions.join(' ') : null,
+      blocked_reason: blocked ? stageBlockers.join(' ') : null,
     }
   })
   const current_layer = currentStage && LAYERS.some(([layerId]) => layerId === currentStage)
@@ -1400,13 +1451,19 @@ export function projectNirmanaElevationSnapshot(raw: NirmanaElevationRawSources,
     }
   })
 
-  const unversionedIdentityCount = assets.filter((asset) => asset.identity_quality === 'unversioned_fallback').length
+  const missingLabels = assets.filter((asset) => !labelSelection.labelsById.has(asset.asset_id)).map((asset) => asset.asset_id).sort()
+  const missingEnglish = assets.filter((asset) => labelSelection.labelsById.get(asset.asset_id)?.english_name === null).length
+  const labelGaps = [
+    ...(missingLabels.length ? [`Registry entries without a matching accepted catalogue label: ${missingLabels.length}${missingLabels.length <= 10 ? ` (${missingLabels.join(', ')})` : ''}.`] : []),
+    ...(missingEnglish ? [`Accepted labels without an English name: ${missingEnglish}.`] : []),
+  ]
   const gaps = [
     ...(definitionIsFrozen ? [] : ['Campaign denominator is reconciling; totals and percentages are withheld.']),
     ...(unacceptedContractDriftIds.size === 0 ? [] : [`${unacceptedContractDriftIds.size} asset registry contract${unacceptedContractDriftIds.size === 1 ? ' has' : 's have'} changed without a matching accepted analysis fingerprint.`]),
     ...(staleAcceptedAnalysisIds.size === 0 ? [] : [`${staleAcceptedAnalysisIds.size} accepted asset analysis fingerprint${staleAcceptedAnalysisIds.size === 1 ? ' is' : 's are'} stale relative to the live registry contract.`]),
     ...(currentStage === null ? ['No contiguous accepted campaign-stage spine is available; current position is withheld.'] : []),
-    ...(unversionedIdentityCount > 0 ? [`${unversionedIdentityCount} asset identities use unversioned asset_registry fallback because no matching accepted catalogue label is available.`] : []),
+    ...stageGaps,
+    ...(labelGaps.length ? [[...labelGaps, 'Fallback registry names are unversioned.'].join(' ')] : []),
     ...(releaseStatus?.gaps ?? ['Release reconciliation is not yet connected to an authoritative deployment source.']),
     ...programProjection.gaps,
   ]
@@ -1420,11 +1477,11 @@ export function projectNirmanaElevationSnapshot(raw: NirmanaElevationRawSources,
     programProjection.source,
     ...(releaseStatus?.sources ?? []),
   ]
-  const contradictions = [
+  const contradictions = [...new Set([
     ...labelSelection.contradictions,
     ...stageContradictions,
-    ...[...new Set([...unacceptedContractDriftIds, ...staleAcceptedAnalysisIds])].sort(),
-  ]
+    ...[...unacceptedContractDriftIds, ...staleAcceptedAnalysisIds].sort(),
+  ])]
   const release = releaseStatus?.release
     ?? { main_sha: null, deployed_sha: null, deployed_revision: null, production_in_sync: null, observed_at: null }
   const progress = {
@@ -1437,7 +1494,7 @@ export function projectNirmanaElevationSnapshot(raw: NirmanaElevationRawSources,
     accepted_rebuilds: acceptedBuildAssetIds.size,
   }
   const campaign_status = definition?.definition_status === 'superseded' ? 'paused' as const
-    : stageContradictions.length > 0 ? 'blocked' as const : currentStage === null ? 'unknown' as const
+    : stageBlockers.length > 0 ? 'blocked' as const : currentStage === null ? 'unknown' as const
       : currentStage === 'COMPLETE' ? 'completed' as const : currentStage === 'F0_FOUNDATION' ? 'foundation' as const
         : ['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'CLOSING'].includes(currentStage) ? 'running' as const : 'takeover' as const
   const campaign = {
@@ -1451,11 +1508,11 @@ export function projectNirmanaElevationSnapshot(raw: NirmanaElevationRawSources,
   }
   const data_quality = { verdict: contradictions.length || gaps.length ? 'degraded' as const : 'reliable' as const, gaps, contradictions }
   const overall = projectCompletion(wavableAssets)
-  // Ruling R4/C10: null when no monitor observation exists at all; otherwise split the
+  // A failed comparison has no measured drift count. For a completed observation, split the
   // observation's own affected_asset_ids by whether the asset has ≥1 accepted receipt in the
   // current definition cohort — receipt EXISTENCE only, never a claim that the specific
   // contract edit was the sanctioned one.
-  const conformDrift = latestObservation ? (() => {
+  const conformDrift = latestObservation && programProjection.programSync.status !== 'source_unavailable' ? (() => {
     const affectedIds = programProjection.programSync.affected_asset_ids
     const withReceipts = affectedIds.filter((assetId) => campaignEvents.some((event) =>
       event.entity_type === 'asset' && event.entity_id === assetId && ASSET_ACCEPTANCE_EVENT_TYPES.has(event.event_type)))

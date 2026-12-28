@@ -33,6 +33,7 @@
  * Usage: import this file at application startup after D7 channel is registered.
  */
 
+import { ASSESSMENT_PROJECTION } from './L2_bodha/assessment_projection'
 import { registerCapability } from '../index'
 import type { CapabilityDescriptor } from '../types'
 import { FINANCE_SCUS } from '../knowledge/editorial'
@@ -772,7 +773,7 @@ async function runAssessDomain(
     )
     const domainResult = await queryDomainReadingCapability.handler(
       { chart_id, ayanamsha_id, domain, build_id: build_ids },
-      undefined
+      ASSESSMENT_PROJECTION
     )
 
     // M-12: shield Step 1 failure — return partial bundle instead of propagating
@@ -1263,13 +1264,11 @@ async function runAssessDomain(
     const top10 = pickSignals(topCompositeSignals, 10)
     const cross_surface = {
       agrees_with: 'get_signals',
-      reproducing_call: { tool: 'get_signals', args: { chart_id, ayanamsha_id, domain, top_k: 10 } },
+      reproducing_call: { tool: 'get_signals', args: { chart_id, ayanamsha_id, domain, top_k: 10, build_id: build_ids } },
       ranking_mode: (p2RankingBasis['mode'] as string) ?? 'composite_4d',
       note:
-        `This top-10 is byte-identical to get_signals({domain:"${domain}", top_k:10}) — the two ` +
-        `surfaces share one ranking path (query_signals composite). NOTE: get_signals called ` +
-        `WITHOUT a domain uses chart-wide salience ranking and will surface DIFFERENT signals; ` +
-        `that is not a contradiction — pass domain:"${domain}" to reproduce this ordering.`,
+        'Use the supplied get_signals arguments to reproduce this ranking for the same ' +
+        'chart, domain, reference frame and builds. Omitting the domain selects chart-wide salience.',
     }
 
     const verdict_skeleton = {

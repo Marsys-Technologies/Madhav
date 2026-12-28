@@ -37,50 +37,11 @@ def _structural_flags() -> dict:
     }
 
 
-class TestDiscriminationGate:
-    def test_zero_win_margin_forces_load_bearing_false(self):
-        # The measured live defect: calibration_state=calibrated (enough events),
-        # win_margin=0 (the fit discriminates nothing) -> load_bearing must flip.
-        gated = _apply_discrimination_gate(_calibrated_flags(), 0.0)
-        assert gated["load_bearing"] is False
-        assert "load_bearing_note" in gated
-        assert "win_margin" in gated["load_bearing_note"]
-
-    def test_none_win_margin_forces_load_bearing_false(self):
-        # No training events scored at all -- select_best's own no-candidate path.
-        gated = _apply_discrimination_gate(_calibrated_flags(), None)
-        assert gated["load_bearing"] is False
-
-    def test_real_win_margin_leaves_load_bearing_true(self):
-        gated = _apply_discrimination_gate(_calibrated_flags(), 0.12)
-        assert gated["load_bearing"] is True
-        assert "load_bearing_note" not in gated
-
-    def test_structural_chart_unaffected_by_gate(self):
-        # load_bearing is already False (not enough events) -- the gate has
-        # nothing to do and must not add a note where nothing was overridden.
-        gated = _apply_discrimination_gate(_structural_flags(), 0.0)
-        assert gated["load_bearing"] is False
-        assert "load_bearing_note" not in gated
-
-    def test_calibration_state_and_other_keys_untouched(self):
-        # Only load_bearing (+ the new note) changes -- calibration_state still
-        # honestly reports "enough events were available", a different claim.
-        original = _calibrated_flags()
-        gated = _apply_discrimination_gate(original, 0.0)
-        assert gated["calibration_state"] == "calibrated"
-        assert gated["lel_event_count"] == 40
-        assert gated["rectification_basis"] == "lel_fit"
-
-    def test_input_dict_not_mutated_in_place(self):
-        original = _calibrated_flags()
-        _apply_discrimination_gate(original, 0.0)
-        assert original["load_bearing"] is True, "gate must return a new dict, not mutate the caller's"
-
-    def test_small_nonzero_win_margin_is_not_gated(self):
-        # The gate mirrors the measured defect (exact 0), not a fuzzy epsilon --
-        # the shared serving-layer non_discriminating flag already handles
-        # near-zero at read time; this writer-side gate is the narrower, exact
-        # correction the integrity check (§ph_rectification check 8) tests for.
-        gated = _apply_discrimination_gate(_calibrated_flags(), 0.001)
-        assert gated["load_bearing"] is True
+def test_even_positive_or_invalid_margins_cannot_enable_legacy_method():
+    for flags in (_calibrated_flags(), _structural_flags()):
+        original = flags.copy()
+        for margin in (0, None, 0.001, 0.12, float("nan")):
+            gated = _apply_discrimination_gate(flags, margin)
+            assert gated["load_bearing"] is False
+            assert "win_margin" in gated["load_bearing_note"]
+            assert flags == original

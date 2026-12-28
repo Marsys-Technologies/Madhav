@@ -98,6 +98,7 @@ describe('query_classical_texts — embedText timeout hardening (PARISHODHANA B1
 
     expect(result.is_error).toBe(false)
     const content = result.content as { search_mode: string; total: number }
+    expect(mockEmbedText).toHaveBeenCalledWith('nakshatra lords', 'RETRIEVAL_QUERY')
     expect(content.search_mode).toBe('hybrid_vector_keyword')
     expect(content.total).toBeGreaterThan(0)
   })

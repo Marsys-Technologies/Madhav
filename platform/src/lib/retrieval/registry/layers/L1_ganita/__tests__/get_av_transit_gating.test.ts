@@ -357,8 +357,9 @@ describe('getAvTransitGatingCapability handler — kakshya_windows', () => {
 const RUN_LIVE = process.env['RUN_LIVE_AV_GATING_TEST'] === '1'
 describe.runIf(RUN_LIVE)('LIVE integration — chart 482012f1 (requires live DB + sidecar)', () => {
   it('sav_bav_gating serves real SAV bindus matching the brief type specimens', async () => {
-    // Intentionally uses the REAL (unmocked) query() — only runs when RUN_LIVE_AV_GATING_TEST=1
-    // and DATABASE_URL points at a live instance with chart 482012f1 built.
+    // The module-level mock otherwise retains the final unit test's implementation.
+    const db = await vi.importActual<typeof import('@/lib/db/client')>('@/lib/db/client')
+    mockQuery.mockReset().mockImplementation(db.query)
     const result = await getAvTransitGatingCapability.handler({ chart_id: CHART_ID }, undefined)
     const content = result.content as { rows: Array<{ sign_number: number; sav_bindus: number }> }
     const s7 = content.rows.find((r) => r.sign_number === 7)

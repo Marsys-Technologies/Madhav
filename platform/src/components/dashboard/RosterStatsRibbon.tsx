@@ -1,46 +1,23 @@
 interface RosterStatsRibbonProps {
   total: number
-  inActiveBuild: number
-  consumedToday: number
-  predictionsOverdue: number
-  onFilterShortcut?: (key: string, value: string) => void
+  count: number
+  preparingCount: number
+  preparing: boolean
+  onToggle: () => void
 }
 
-export function RosterStatsRibbon({
-  total,
-  inActiveBuild,
-  consumedToday,
-  predictionsOverdue,
-  onFilterShortcut,
-}: RosterStatsRibbonProps) {
-  const segments: { label: string; value: number; filterKey?: string; filterVal?: string }[] = [
-    { label: 'charts', value: total },
-    { label: 'in active build', value: inActiveBuild, filterKey: 'buildMax', filterVal: '99' },
-    { label: 'consumed today', value: consumedToday },
-    ...(predictionsOverdue > 0
-      ? [{ label: 'predictions overdue', value: predictionsOverdue }]
-      : []),
-  ]
-
+export function RosterStatsRibbon({ total, count, preparingCount, preparing, onToggle }: RosterStatsRibbonProps) {
   return (
-    <dl data-roster-stats aria-label="Chart directory summary">
-      {segments.map((seg) => (
-        <div key={seg.label}>
-          <dt>{seg.label}</dt>
-          <dd>
-            {seg.filterKey && onFilterShortcut ? (
-              <button
-                type="button"
-                onClick={() => onFilterShortcut(seg.filterKey!, seg.filterVal!)}
-                aria-label={`Filter by ${seg.label}, ${seg.value}`}
-                className="min-h-11 min-w-11 underline decoration-[var(--folio-boundary)] decoration-1 underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--folio-focus)]"
-              >
-                {seg.value}
-              </button>
-            ) : seg.value}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div data-roster-stats>
+      <p data-roster-count role="status" aria-atomic="true" tabIndex={-1}>
+        {count !== total && `${count} of `}{total} {total === 1 ? 'chart' : 'charts'}
+        {count === 0 && <span className="sr-only">. No charts match the current filters.</span>}
+      </p>
+      {preparingCount > 0 ? (
+        <button type="button" aria-pressed={preparing} onClick={onToggle}>
+          Preparing now · {preparingCount}
+        </button>
+      ) : <span>Preparing now · 0</span>}
+    </div>
   )
 }

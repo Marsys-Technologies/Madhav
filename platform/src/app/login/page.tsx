@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signInWithEmailAndPassword } from "firebase/auth";
+import { broadcastSessionChange, SESSION_INVALIDATED } from "@/components/nav/session";
+import { useEntryMode } from "@/components/auth/useEntryMode";
 import { auth } from "@/lib/firebase/client";
 import { safeNextPath } from "@/lib/auth/safe_next";
 import { EntryShell } from "@/components/journey1/EntryShell";
@@ -12,17 +14,53 @@ import styles from "@/components/journey1/EntryShell.module.css";
 
 type Tab = "username" | "email";
 
+const REJECTED = "Check your sign-in details and try again.";
+const THROTTLED = "Too many attempts. Please wait and try again.";
+const UNAVAILABLE = "We couldn’t reach the sign-in service. Check your connection and try again.";
+const INCOMPLETE = "We couldn’t confirm your session. Please try signing in again.";
+
+function signInError(error: unknown) {
+  switch ((error as { code?: string } | null)?.code) {
+    case "auth/too-many-requests":
+      return THROTTLED;
+    case "auth/invalid-email":
+    case "auth/user-disabled":
+    case "auth/invalid-login-credentials":
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found":
+      return REJECTED;
+    default:
+      return UNAVAILABLE;
+  }
+}
+
 export default function LoginPage() {
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>("username");
+  const initialMode = useEntryMode();
+  const [choice, setTab] = useState<Tab | null>(null);
+  const tab = choice ?? initialMode;
+  const pending = useRef(false);
+  const helpQuery = tab === "email" ? "?mode=email" : "";
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    window.dispatchEvent(new Event(SESSION_INVALIDATED));
+  }, []);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (submitting) return;
+    if (pending.current) return;
+    if (!identifier.trim() || !password) {
+      setError("Enter your sign-in details to continue.");
+      return;
+    }
+    pending.current = true;
+    let authenticated = false;
+    let accepted = false;
     setError(null);
     setSubmitting(true);
     try {
@@ -33,19 +71,19 @@ export default function LoginPage() {
       } else {
         const res = await fetch("/api/auth/resolve-username", {
           method: "POST",
+          signal: AbortSignal.timeout(20000),
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ username: identifier.trim() }),
         });
         if (!res.ok) {
-          // Match the generic error: don't disclose username existence.
-          setError("Invalid username or password.");
-          setSubmitting(false);
+          // Never distinguish an unknown identifier from a rejected password.
+          setError(res.status === 429 ? THROTTLED
+            : [400, 401, 403, 404].includes(res.status) ? REJECTED : UNAVAILABLE);
           return;
         }
         const body = (await res.json()) as { email?: string };
-        if (!body.email) {
-          setError("Invalid username or password.");
-          setSubmitting(false);
+        if (typeof body?.email !== "string" || !body.email.trim()) {
+          setError(UNAVAILABLE);
           return;
         }
         email = body.email;
@@ -57,6 +95,7 @@ export default function LoginPage() {
         email,
         password,
       );
+      authenticated = true;
       const idToken = await credential.user.getIdToken();
 
       // Exchange the ID token for a session cookie. The session route also
@@ -64,6 +103,7 @@ export default function LoginPage() {
       const sessionRes = await fetch("/api/auth/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(20000),
         body: JSON.stringify({ idToken }),
       });
       if (!sessionRes.ok) {
@@ -81,17 +121,22 @@ export default function LoginPage() {
             "Your account is not active. Please contact the administrator.",
           );
         } else {
-          setError("Sign-in failed. Please try again.");
+          setError(sessionRes.status === 429 ? THROTTLED : INCOMPLETE);
         }
-        // Sign out from Firebase since the server refused the session.
-        await auth.signOut().catch(() => {});
-        setSubmitting(false);
         return;
       }
 
       const session = (await sessionRes.json()) as {
+        ok?: boolean;
         username_setup_required?: boolean;
       };
+      if (session?.ok !== true) {
+        setError(INCOMPLETE);
+        return;
+      }
+      setPassword("");
+      window.dispatchEvent(new Event("madhav:directory-home"));
+      broadcastSessionChange();
       const params = new URLSearchParams(window.location.search);
       const requestedSetup = params.get("setup") === "1";
       // SS N-379: `next` is untrusted input (any link can carry it). It is only
@@ -104,16 +149,18 @@ export default function LoginPage() {
           : (safeNext ?? "/dashboard"),
       );
       router.refresh();
+      accepted = true;
     } catch (err) {
-      // Firebase Auth errors land here (wrong password, user-not-found, etc.).
-      // Always show the same generic message — don't leak which factor was wrong.
-      const code = (err as { code?: string })?.code;
-      const message =
-        code === "auth/too-many-requests"
-          ? "Too many failed attempts. Try again later."
-          : "Invalid username or password.";
-      setError(message);
-      setSubmitting(false);
+      setError(authenticated ? INCOMPLETE : signInError(err));
+    } finally {
+      if (!accepted) {
+        // A lost session response is not proof of either success or rejection.
+        if (authenticated) {
+          try { await auth.signOut(); } catch { setError(INCOMPLETE); }
+        }
+        pending.current = false;
+        setSubmitting(false);
+      }
     }
   }
 
@@ -133,7 +180,13 @@ export default function LoginPage() {
               disabled={submitting}
               aria-pressed={tab === key}
               onClick={() => {
+                if (key === tab) return;
+                setPassword("");
                 setTab(key);
+                const url = new URL(window.location.href);
+                if (key === "email") url.searchParams.set("mode", "email");
+                else url.searchParams.delete("mode");
+                window.history.replaceState(null, "", url.pathname + url.search + url.hash);
                 setIdentifier("");
                 setError(null);
               }}
@@ -158,6 +211,7 @@ export default function LoginPage() {
           />
         </label>
         <PasswordField
+          key={tab}
           label="Password"
           value={password}
           onChange={setPassword}
@@ -172,8 +226,8 @@ export default function LoginPage() {
           {submitting ? "Signing in…" : "Sign in"}
         </button>
         <div className={styles.help}>
-          <Link href="/login/recovery">Forgotten password</Link>
-          <Link href="/login/request-access">Request access</Link>
+          <Link href={"/login/recovery" + helpQuery}>Forgotten password</Link>
+          <Link href={"/login/request-access" + helpQuery}>Request access</Link>
         </div>
       </form>
     </EntryShell>

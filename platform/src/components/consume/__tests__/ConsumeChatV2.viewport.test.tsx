@@ -414,3 +414,22 @@ describe('NIR-10 Consume / Consult Viewport Containment', () => {
     expect(link).toHaveAttribute('href', '/clients/chart-1')
   })
 })
+
+describe('Consultation recovery permissions', () => {
+  it.each(['no-build', 'l1-building'] as const)('keeps an unavailable preparation action out of %s', async state => {
+    render(<ConsumeChatV2 chartId="chart-1" chartName="Sample" reports={[]} conversations={[]}
+      capabilityGateState={{ state, cockpitHref: '/clients/chart-1/nirmana' }} />)
+    const area = await screen.findByTestId('capability-gate-' + state)
+    expect(area.querySelector('a[href$="/nirmana"]')).toBeNull()
+    if (state === 'no-build') {
+      expect(area).toHaveTextContent('Ask the chart owner')
+      expect(screen.getByRole('link', { name: 'Back to chart overview' })).toHaveAttribute('href', '/clients/chart-1')
+    }
+  })
+
+  it('takes an authorised user to the current chart preparation', async () => {
+    render(<ConsumeChatV2 chartId="chart-1" chartName="Sample" reports={[]} conversations={[]}
+      capabilityGateState={{ state: 'no-build', cockpitHref: '/unused' }} buildPreparationHref="/clients/chart-1/nirmana" />)
+    expect(await screen.findByRole('link', { name: 'Open chart preparation' })).toHaveAttribute('href', '/clients/chart-1/nirmana')
+  })
+})

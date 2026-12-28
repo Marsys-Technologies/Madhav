@@ -684,8 +684,17 @@ export const callPriorityRankingCapability: CapabilityDescriptor = {
         top_k,
       })
 
-      const excludedRows = allRows.filter(r => r.abstention_marker_pattern != null)
-      const servedRows   = allRows.filter(r => r.abstention_marker_pattern == null)
+      // Tulana can have valid windows while the legacy scalar has lost
+      // its source signals. Never treat the counts-only row as a signal.
+      const dated = Number(allRows[0]?.dated_activations)
+      const linked = Number(allRows[0]?.linked_activations)
+      const coverage = Number.isSafeInteger(dated) && Number.isSafeInteger(linked)
+        && linked >= 0 && linked <= dated
+        ? { scope: 'date_range_before_domain_filter', dated, linked, unlinked: dated - linked }
+        : null
+      const linkedRows = allRows.filter(row => row.signal_id !== null)
+      const excludedRows = linkedRows.filter(r => r.abstention_marker_pattern != null)
+      const servedRows   = linkedRows.filter(r => r.abstention_marker_pattern == null)
 
       const rankedSignals: Array<Record<string, unknown>> = servedRows.map(row => {
         // Drop the columns that exist only to drive the exclusion/ranking machinery — a
@@ -696,6 +705,8 @@ export const callPriorityRankingCapability: CapabilityDescriptor = {
         delete rest.catalog_only_marker_pattern
         delete rest.partition_rank
         delete rest.pre_exclusion_rank
+        delete rest.dated_activations
+        delete rest.linked_activations
         const humanized = humanizeSignalHeadline(row.signal_headline_text)
         return {
           ...rest,
@@ -735,6 +746,10 @@ export const callPriorityRankingCapability: CapabilityDescriptor = {
           date_from,
           date_to,
           domain_filter: domainsFilter,
+          signal_link_coverage: coverage,
+          ...(coverage?.unlinked ? {
+            signal_ranking_gap: `${coverage.unlinked} of ${coverage.dated} dated activations have no matching current signal for this chart and frame. The legacy ranking excludes them before domain filtering.`,
+          } : {}),
           ranked_signals: rankedSignals,
           signal_count:   rankedSignals.length,
           signal_id_refs: [...new Set(signalRefs)],

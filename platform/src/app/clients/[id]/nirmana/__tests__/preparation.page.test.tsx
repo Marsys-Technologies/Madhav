@@ -82,3 +82,14 @@ describe('Nirmāṇa preparation page permissions', () => {
     expect(mockCockpit).not.toHaveBeenCalled()
   })
 })
+
+it('opens the advanced chart controls with the same guarded component as the saved chart cockpit', async () => {
+  mockResolveAccess.mockResolvedValue({role:'super_admin', permission:'all', canBuild:true})
+  const {default: AdvancedBuilds} = await import('../../cockpit/AdvancedBuilds')
+  const params = Promise.resolve({id:CHART_ID})
+  const page = await PreparationPage({params,searchParams:Promise.resolve({advanced:'1'})})
+  const panel = page.props.children.at(-1)
+  expect(panel.type).toBe(AdvancedBuilds)
+  expect(panel.props.params).toBe(params)
+  expect(mockCockpit).not.toHaveBeenCalled()
+})

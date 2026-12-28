@@ -15,7 +15,7 @@ vi.mock('next/navigation', () => ({ redirect: redirectMock }))
 vi.mock('@/components/cockpit/CockpitShell', () => ({ CockpitShell: shellMock }))
 vi.mock('server-only', () => ({}))
 import * as owner from '../cockpitLatestBuild'
-import CockpitPage from '@/app/clients/[id]/cockpit/page'
+import CockpitPage from '@/app/clients/[id]/cockpit/AdvancedBuilds'
 
 const CHART_SQL = 'SELECT id, name, birth_date, birth_time::text AS birth_time, birth_place, created_at FROM charts WHERE id=$1'
 const BUILD_SQL = `SELECT id AS build_id, state AS status, created_at
@@ -69,6 +69,7 @@ describe('actual chart cockpit page owner connection and Identity gate', () => {
     expect(queryMock.mock.calls).toEqual([[CHART_SQL, ['chart']], [BUILD_SQL, ['chart']]])
     expect(result.type).toBe(shellMock)
     expect(result.props).toEqual({
+      canStop: false,
       chartId: 'chart', chartName: chart.name, birthDate: chart.birth_date,
       birthTime: chart.birth_time, birthPlace: chart.birth_place,
       latestBuild: kind === 'observed run' ? run : null,

@@ -173,7 +173,16 @@ export async function fetchPhalaOutlook(
   if (opts.minConfidence !== undefined) {
     body.min_confidence = opts.minConfidence
   }
-  return callSidecar<PhalOutlookResult>('/api/compute/phala/outlook', body)
+  const result = await callSidecar<PhalOutlookResult>('/api/compute/phala/outlook', body)
+  const r = result.rectification
+  const n = r?.chart_id === chartId && r?.status === 'not_estimated' ? r.candidate_count : null
+  result.rectification = {
+    status: typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? 'not_estimated' : 'unavailable',
+    load_bearing: false,
+  }
+  const layers = result.provenance_envelope?.layer_provenances
+  if (layers) layers['PH-4-3'] = { asset: 'PH-4-3', freshness: 'unverified' }
+  return result
 }
 
 // ── Tool registration ──────────────────────────────────────────────────────────
@@ -241,8 +250,7 @@ export function registerPhalaOutlookTool(server: McpServer, principal: Principal
       '                               each anchor has falsifier + source_citation (B.3 mandate)\n' +
       '  mitigations       (PH-4-2) — BPHS-grounded classical remedies per anchor\n' +
       '                               mitigation_type ∈ {mantra, charity, gemstone, ritual, timing}\n' +
-      '  rectification     (PH-4-3) — birth-time rectification via LEL train/test split\n' +
-      '                               best_candidate_time, confidence, train_score, test_score\n' +
+      '  rectification     (PH-4-3) — sign stability availability only\n' +
       '  auspicious_windows (PH-4-4) — panchanga-derived muhurat windows for the horizon\n' +
       '                               per-day: tithi, vara, nakshatra, yoga, choghadiya slots\n\n' +
       'summary_confidence = mean(anchors[].confidence), clamped to [0.0, 1.0].\n' +

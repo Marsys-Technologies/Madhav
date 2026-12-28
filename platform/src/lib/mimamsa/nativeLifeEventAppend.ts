@@ -1,4 +1,5 @@
 import 'server-only'
+import { NATIVE_CHART_ID } from '@/lib/retrieval/registry/chart_agnostic_gate'
 import * as fs from 'fs'
 import * as path from 'path'
 
@@ -12,9 +13,13 @@ const LEL_MARKDOWN_PATH = path.resolve(
   '..', '01_FACTS_LAYER', 'LIFE_EVENT_LOG_v1_2.md',
 )
 
+export function canAppendNativeEvent(chartId: string) {
+  return chartId === NATIVE_CHART_ID
+}
+
 /** Caller must first establish authentication, chart admission and write permission. */
 export function appendNativeLifeEvent(chartId: string, body: unknown): NativeLifeEventAppendResult {
-  if (chartId !== '482012f1-710e-4a25-994a-93821f5871aa') {
+  if (!canAppendNativeEvent(chartId)) {
     return { status: 403, body: { error: 'Life event intake is available only for the native chart.' } }
   }
 

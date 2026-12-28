@@ -12,8 +12,8 @@ Constraints exercised:
   - 37 candidate offsets (±90 min, 5-min steps)
   - LEAKAGE-FIREWALL excludes post-2020 + LEL v1.7 M5-A-S1 enrichment events
   - lagna_stable True near recorded time, False at extreme early offsets
-  - best candidate has the highest mean lel_fit_score
-  - confidence_label thresholds (decisive ≥ 0.10, probable ≥ 0.05, else unresolved)
+  - every compatibility summary abstains
+  - no confidence band or inferred time
   - writer never commits/closes ctx.db_conn (source AST check)
   - writer writes ONLY phala_rectification + phala_rectification_best
   - D43 NO-AUTO-OVERRIDE: writer never executes UPDATE on charts; auto_action fixed
@@ -79,7 +79,7 @@ def test_exactly_37_offsets():
 
 
 def test_run_produces_37x5_rows():
-    rows = run_rectification(_stub_ascendant)
+    rows = run_rectification(_stub_ascendant, RECORDED_BIRTH_UTC)
     assert len(rows) == 37 * len(AYANAMSHAS) == 185
     assert len({r.offset_minutes for r in rows}) == 37
     assert {r.ayanamsha_id for r in rows} == set(AYANAMSHAS)
@@ -118,14 +118,14 @@ def test_default_training_set_all_clean():
 
 # ── Lagna stability ──────────────────────────────────────────────────────────
 def test_lagna_stable_near_recorded_time():
-    rows = run_rectification(_stub_ascendant)
+    rows = run_rectification(_stub_ascendant, RECORDED_BIRTH_UTC)
     near = [r for r in rows if r.offset_minutes == 0]
     assert all(r.lagna_stable for r in near)
     assert all(r.lagna_sign == "Aries" for r in near)
 
 
 def test_lagna_unstable_at_extreme_early_offset():
-    rows = run_rectification(_stub_ascendant)
+    rows = run_rectification(_stub_ascendant, RECORDED_BIRTH_UTC)
     early = [r for r in rows if r.offset_minutes == -90]
     assert all(not r.lagna_stable for r in early)
     # sign has shifted away from the recorded-time sign
@@ -133,56 +133,24 @@ def test_lagna_unstable_at_extreme_early_offset():
 
 
 def test_unstable_candidate_has_no_fit_score():
-    rows = run_rectification(_stub_ascendant)
+    rows = run_rectification(_stub_ascendant, RECORDED_BIRTH_UTC)
     early = [r for r in rows if r.offset_minutes == -90]
     assert all(r.lel_fit_score is None for r in early)
 
 
 # ── Best selection ───────────────────────────────────────────────────────────
-def test_best_has_highest_mean_score():
-    rows = run_rectification(_stub_ascendant)
-    best = select_best(rows)
-    # recompute mean per offset; best score must be the max
-    by_off: dict[int, list[float]] = {}
-    for r in rows:
-        if r.lel_fit_score is not None:
-            by_off.setdefault(r.offset_minutes, []).append(r.lel_fit_score)
-    max_mean = max((sum(v) / len(v)) for v in by_off.values())
-    assert best.best_lel_fit_score == pytest.approx(max_mean, abs=1e-4)
-    assert best.best_candidate is not None
-    assert best.best_lagna_sign is not None
-
-
-def test_best_auto_action_is_stage_for_review():
-    rows = run_rectification(_stub_ascendant)
+@pytest.mark.parametrize("size", [0, 1, 5, 185])
+def test_never_infers_a_winner(size):
+    rows = run_rectification(_stub_ascendant, RECORDED_BIRTH_UTC)[:size]
     best = select_best(rows)
     assert best.auto_action == AUTO_ACTION == "stage_for_review"
+    assert best.best_candidate is best.candidate_birth_utc is best.offset_minutes is None
+    assert best.confidence_low is best.confidence_high is best.win_margin is None
+    assert best.best_lel_fit_score is best.lel_training_matched is None
+    assert best.confidence_label == "unresolved"
+    assert best.competing_candidates == []
 
 
-def test_confidence_label_thresholds():
-    assert E._confidence_label(0.20) == "decisive"
-    assert E._confidence_label(0.10) == "decisive"
-    assert E._confidence_label(0.07) == "probable"
-    assert E._confidence_label(0.05) == "probable"
-    assert E._confidence_label(0.02) == "unresolved"
-    assert E._confidence_label(0.0) == "unresolved"
-
-
-def test_confidence_interval_widens_below_one():
-    rows = run_rectification(_stub_ascendant)
-    best = select_best(rows)
-    assert best.confidence_low <= best.best_lel_fit_score <= best.confidence_high
-
-
-def test_competing_candidates_top_3():
-    rows = run_rectification(_stub_ascendant)
-    best = select_best(rows)
-    assert len(best.competing_candidates) <= 3
-    scores = [c["mean_lel_fit_score"] for c in best.competing_candidates]
-    assert scores == sorted(scores, reverse=True)
-
-
-# ── Domain significator mapping ──────────────────────────────────────────────
 def test_domain_houses_known_and_unknown():
     assert 10 in domain_significator_houses("career")
     assert 7 in domain_significator_houses("relationship")
@@ -199,30 +167,23 @@ def test_domain_houses_dual_tag_union():
 def test_uniform_scores_within_stable_window_is_expected():
     """Sign-level scan: all stable candidates share the same lagna sign
     → same dasha-lord house → same fit score. This is by design.
-    The tiebreaker (abs(offset)=0) selects the recorded birth time.
-    confidence_label='unresolved' is the honest B.10-compliant output."""
-    rows = run_rectification(_stub_ascendant)
+    """
+    rows = run_rectification(_stub_ascendant, RECORDED_BIRTH_UTC)
+    assert all(r.lel_fit_score is None for r in rows)
+    rows = run_rectification(_stub_ascendant, RECORDED_BIRTH_UTC,
+                             list(E.TRAINING_EVENTS), E._DASHA_LORD_NATAL_SIGN_INDEX)
     # verify all stable candidates have the same fit score
     stable_scores = {r.lel_fit_score for r in rows if r.lagna_stable and r.lel_fit_score is not None}
     assert len(stable_scores) == 1, (
         f"Expected exactly one unique fit score across stable candidates (sign-level scan), "
         f"got {stable_scores}"
     )
-    # verify best_offset == 0 (recorded time selected as tiebreaker)
-    best = select_best(rows)
-    assert best.offset_minutes == 0, (
-        f"Expected tiebreaker to select recorded birth time (offset=0), got {best.offset_minutes}"
-    )
-    # verify confidence_label == 'unresolved' (zero win margin → honest output)
-    assert best.confidence_label == "unresolved", (
-        f"Expected 'unresolved' when all stable candidates score equally, got {best.confidence_label!r}"
-    )
+    assert select_best(rows).offset_minutes is None
 
 
-# ── Determinism ──────────────────────────────────────────────────────────────
 def test_engine_is_deterministic():
-    a = select_best(run_rectification(_stub_ascendant))
-    b = select_best(run_rectification(_stub_ascendant))
+    a = select_best(run_rectification(_stub_ascendant, RECORDED_BIRTH_UTC))
+    b = select_best(run_rectification(_stub_ascendant, RECORDED_BIRTH_UTC))
     assert a.best_lel_fit_score == b.best_lel_fit_score
     assert a.offset_minutes == b.offset_minutes
 
@@ -309,12 +270,9 @@ def test_writer_passes_explicit_training_events_for_non_native():
     EXPLICIT training_events (never None) so the engine's native-default
     fallback (TRAINING_EVENTS) is never reached."""
     src = _writer_source()
-    # native -> None (embedded); else -> explicit per-chart lists
-    assert "training_events = _load_chart_training_events(conn, chart_id)" in src
-    assert "dasha_lord_natal_sign_index=natal_sign_index" in src
+    assert "training_events=[]" in src
+    assert "dasha_lord_natal_sign_index={}" in src
 
-
-# ── per-chart loader unit tests (DB-free) ────────────────────────────────────
 
 class _DictCursor:
     def __init__(self, script):
@@ -575,7 +533,7 @@ def _run_writer_capture(n_events: int, n_min_row):
     conn = _RecordingConn(script, sink)
 
     # Deterministic ascendant fn (bypass PyJHora entirely).
-    W._build_ascendant_fn = lambda *a, **k: _stub_ascendant  # type: ignore
+    from unittest.mock import patch
 
     class _Ctx:
         db_conn = conn
@@ -590,10 +548,17 @@ def _run_writer_capture(n_events: int, n_min_row):
         }
 
     # resolve_birth_params passes birth_params through; patch to avoid DB.
-    W.resolve_birth_params = lambda chart_id, bp: bp  # type: ignore
-
-    W.PhRectificationWriter().run(_Ctx())
-
+    with patch.object(W, "resolve_birth_params", side_effect=lambda chart_id, bp: bp), \
+            patch.object(W, "_build_ascendant_fn", return_value=_stub_ascendant):
+        assert W.PhRectificationWriter().run(_Ctx()).rows_inserted == 186
+    assert not any("SELECT" in sql.upper() for sql, _ in sink)
+    assert "phala_review_ready" in sink[0][0]
+    for sql, params in sink:
+        if "INSERT INTO phala_rectification_best" in sql:
+            assert params[1:9] == (None,) * 8 and params[10] is None
+            assert params[9] == "unresolved" and params[12:14] == (0, None)
+        elif "INSERT INTO phala_rectification " in sql:
+            assert params[7:10] == (None, None, 0)
     for sql, params in sink:
         if "INSERT INTO phala_rectification_best" in sql:
             # judgment_flags is the 16th column / bound as json.dumps(flags)
@@ -610,46 +575,37 @@ def _run_writer_capture(n_events: int, n_min_row):
     raise AssertionError("no phala_rectification_best INSERT captured")
 
 
-def test_structural_chart_yields_calibration_state_structural():
-    """A chart with 0 recorded life events → judgment_flags.calibration_state='structural'."""
-    flags = _run_writer_capture(0, n_min_row=[])
-    assert flags is not None
+@pytest.mark.parametrize("count", [0, 1, 20, 80])
+def test_structural_for_every_chart(count):
+    flags = _run_writer_capture(count, [])
     assert flags["calibration_state"] == "structural"
-    assert flags["calibration"] == "structural"  # back-compat alias
-    assert flags["rectification_basis"] == "structural_no_lel"
-    assert flags["load_bearing"] is False
-    assert flags["lel_event_count"] == 0
+    assert flags["lel_event_count"] is None
+    assert flags["status"] == "not_estimated"
+    assert flags["load_bearing"] is flags["events_examined"] is False
+    assert flags["rectification_basis"] == "sign_stability_only"
 
 
-def test_calibrated_chart_yields_calibration_state_calibrated():
-    """A chart with >= 10 recorded life events -> calibration_state='calibrated'.
+def test_retired_seed_never_connects():
+    from brahmagyan.phala import rectification
+    with pytest.raises(RuntimeError, match="Retired"):
+        rectification.seed_phala_rectification("fictional")
+    assert rectification.rectification("fictional")["status"] == "unavailable"
 
-    load_bearing is False here even though calibration_state is 'calibrated':
-    _stub_ascendant only ever varies lagna sign OUTSIDE the offset range where
-    score_candidate() actually scores a candidate (scoring requires
-    lagna_stable=True, which by construction means the candidate's sign equals
-    the reference/offset-0 sign for every ayanamsha) -- so every SCORED
-    candidate in this fixture shares one lagna sign and therefore one identical
-    match count. win_margin is exactly 0 as a structural consequence, same
-    shape as the measured production defect (F3, L4_W1_ANALYSIS_BATCH_D.md):
-    calibration_state answers "were there enough events" (availability);
-    load_bearing must also answer "did the fit discriminate between offsets"
-    (see _apply_discrimination_gate) -- this fixture answers availability=yes,
-    discrimination=no, so the honest load_bearing is False."""
-    flags = _run_writer_capture(12, n_min_row=[])
-    assert flags is not None
-    assert flags["calibration_state"] == "calibrated"
-    assert flags["calibration"] == "calibrated"
-    assert flags["rectification_basis"] == "lel_fit"
-    assert flags["load_bearing"] is False
-    assert "load_bearing_note" in flags
-    assert flags["lel_event_count"] == 12
+def test_direct_calls_never_inherit_another_clock_or_history():
+    with pytest.raises(ValueError, match="Explicit UTC"):
+        run_rectification(_stub_ascendant)
+    rows = run_rectification(_stub_ascendant, datetime(2000, 1, 1, tzinfo=timezone.utc))
+    assert all(row.lel_fit_score is None and row.lel_events_tested == 0 for row in rows)
 
 
-def test_calibration_min_events_threshold_read_from_registry():
-    """n_min is read from brahma_formula_constants; a registry override of n_min=15
-    reclassifies a 12-event chart from calibrated back to sparse (tuple-row shape)."""
-    flags = _run_writer_capture(12, n_min_row=[({"n_min": 15},)])
-    assert flags is not None
-    assert flags["calibration_state"] == "sparse"
-    assert flags["lel_event_count"] == 12
+def test_diagnostic_aliases_and_missing_precision():
+    from pipeline.orchestrator.writers.ph_rectification import _lord, _load_chart_training_events
+    assert [_lord(v) for v in ("SAT", "JUP", "RAH_MEAN")] == ["Saturn", "Jupiter", "Rahu"]
+    assert domain_significator_houses("career/job") == domain_significator_houses("career")
+    conn = _ScriptConn([
+        ("FROM life_events", [{"event_id": "fictional", "event_date": datetime(2001, 1, 1),
+                                "category": "career", "domain": "career", "chart_id": _TEST_CHART_ID}]),
+        ("FROM chart_dashas", [{"lord_graha": "JUP"}]),
+    ])
+    events = _load_chart_training_events(conn, _TEST_CHART_ID)
+    assert events[0].date_confidence == "unknown" and not _firewall_filter(tuple(events))

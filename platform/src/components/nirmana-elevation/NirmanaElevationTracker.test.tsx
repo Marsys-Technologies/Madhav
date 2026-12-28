@@ -132,7 +132,7 @@ describe('NirmanaElevationTracker', () => {
     render(<NirmanaElevationTracker />)
 
     expect(await screen.findByText('Tracker awaiting first synchronization')).toBeVisible()
-    expect(screen.getByText('No program synchronization observation has been received yet. Progress and asset labels are intentionally withheld until the first governed observation is available.')).toBeVisible()
+    expect(screen.getByText('No program synchronization observation has been received yet. Counts and labels are unverified until a governed observation confirms them.')).toBeVisible()
   })
 
   it('turns a missing first observation into an actionable setup state without claiming progress', () => {
@@ -157,9 +157,31 @@ describe('NirmanaElevationTracker', () => {
 
     expect(screen.getByRole('heading', { name: 'Synchronization setup required' })).toBeVisible()
     expect(screen.getByText(/no monitor observation has been recorded/i)).toBeVisible()
+    expect(screen.getByText(/Unverified snapshot · Counts and labels/)).toBeVisible()
+    expect(screen.getByText('Unverified snapshot')).toBeVisible()
+    expect(screen.getByRole('progressbar', { name: /overall asset elevation completion/i })).toHaveAttribute('aria-valuetext', expect.stringContaining('unverified snapshot'))
     expect(screen.getByText(/verify the dedicated monitor scheduler in google cloud/i)).toBeVisible()
     expect(screen.getByText(/wait for its natural five-minute run/i)).toBeVisible()
     expect(screen.queryByRole('main')).not.toBeInTheDocument()
+  })
+
+  it('shows registry findings on the page and in the audit drawer even when the monitor comparison failed', () => {
+    const snapshot = snapshotV2()
+    snapshot.program_sync.status = 'source_unavailable'
+    snapshot.progress = { ...snapshot.progress, denominator_status: 'reconciling', assets_total: null }
+    const conflict = 'Registry only (1): ga_fact_identity.'
+    const gap = 'Registry entries without a matching accepted catalogue label: 1 (ga_fact_identity).'
+    snapshot.data_quality = { verdict: 'degraded', contradictions: [conflict], gaps: [gap] }
+    render(<NirmanaElevationTrackerView snapshot={snapshot} fetchedAt={new Date()} />)
+    const summary = screen.getByRole('region', { name: /nirmāṇa campaign/i })
+    expect(within(summary).getByText(conflict)).toBeVisible()
+    expect(within(summary).getByText(gap)).toBeVisible()
+    expect(within(summary).getByText('Affected assets: Unknown')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: /audit evidence/i }))
+    const drawer = screen.getByRole('dialog', { name: /campaign evidence audit/i })
+    expect(within(drawer).getByText(conflict)).toBeVisible()
+    expect(within(drawer).getByText(gap)).toBeVisible()
+    expect(within(drawer).getByText('Affected assets · Unknown')).toBeVisible()
   })
 
   it('refreshes the tracker after guarded baseline acceptance succeeds', async () => {

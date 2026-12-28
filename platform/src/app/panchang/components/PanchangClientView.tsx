@@ -64,7 +64,7 @@ export function PanchangClientView({
   // Polar latitude: abs(lat) >= 66.5° — sun may not rise/set.
   const isPolarLat = Math.abs(location.lat) >= 66.5
 
-  const { data, nativeContext, isLoading, isError, error, refetch } = usePanchangDay({
+  const { data, nativeContext, isLoading, isError, refetch } = usePanchangDay({
     date,
     lat: location.lat,
     lon: location.lon,
@@ -79,6 +79,7 @@ export function PanchangClientView({
 
   const view = (
     <div className="flex min-h-full flex-col">
+      {!fixedChartId && <h1 className="sr-only">General Panchang</h1>}
       <PanchangHeader
         initialDate={initialDate}
         initialLocation={{ id: 'bhubaneswar', label: 'Bhubaneswar', lat: initialLat, lon: initialLon }}
@@ -93,7 +94,7 @@ export function PanchangClientView({
             <p className="font-serif text-lg" style={{ color: 'var(--brand-gold)' }}>
               ॥ Beyond Ephemeris Range ॥
             </p>
-            <p className="mt-2 text-sm text-muted-foreground">
+            <p className="mt-2 text-sm text-[var(--folio-muted)]">
               This date is beyond the supported ephemeris range. Please select a date within the next 100 years.
             </p>
           </div>
@@ -115,17 +116,17 @@ export function PanchangClientView({
 
       {/* Error: sidecar 500 or network failure */}
       {isError && !isBeyondEphemeris && (
-        <div className="mx-auto max-w-4xl px-4 py-6 w-full">
+        <div role="alert" className="mx-auto max-w-4xl px-4 py-6 w-full">
           <div className="rounded-xl border border-[rgba(212,175,55,0.14)] bg-[rgba(28,28,26,0.50)] px-5 py-6 text-center">
             <p className="font-serif text-lg" style={{ color: 'var(--brand-gold)' }}>
               ॥ Data Unavailable ॥
             </p>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {error instanceof Error ? error.message : 'The Panchang engine could not be reached.'}
+            <p className="mt-2 text-sm text-[var(--folio-muted)]">
+              The almanac could not be loaded for this date and location. Try again or choose another date.
             </p>
             <button
               onClick={handleRetry}
-              className="mt-4 rounded-lg border border-[rgba(212,175,55,0.25)] bg-[rgba(212,175,55,0.08)] px-4 py-2 text-sm font-medium transition-colors hover:bg-[rgba(212,175,55,0.14)]"
+              className="mt-4 min-h-11 rounded-lg border border-[rgba(212,175,55,0.25)] bg-[rgba(212,175,55,0.08)] px-4 py-2 text-sm font-medium transition-colors hover:bg-[rgba(212,175,55,0.14)]"
               style={{ color: 'var(--brand-gold)' }}
             >
               Retry
@@ -135,7 +136,7 @@ export function PanchangClientView({
       )}
 
       {isLoading && !data && (
-        <div className="mx-auto max-w-4xl px-4 py-6">
+        <div className="mx-auto w-full min-w-0 max-w-4xl px-4 py-6">
           <p role="status" className="mb-3 rounded-md bg-[var(--folio-panel)] px-3 py-2 text-sm text-[var(--folio-muted)]">
             Loading almanac…
           </p>

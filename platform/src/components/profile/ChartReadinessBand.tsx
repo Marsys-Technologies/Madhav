@@ -1,41 +1,14 @@
 import Link from 'next/link'
 import { BRAHMA_LEXICON } from '@/lib/brahma/lexicon'
-import type { ChartReadiness } from '@/lib/charts/readiness'
-import type { LayerPipState } from '@/lib/roster/types'
+import { readinessDisplay } from '@/lib/build/readiness/presentation'
+import type { ChartReadiness, LayerPipState } from '@/lib/build/readiness/types'
 import { formatDate } from '@/lib/utils/date'
-
-/**
- * Workspace readiness band — the same shared readiness value the Jātakas
- * directory shows, expanded with the six public layers and run context.
- * Every state is stated in text; colour only reinforces it.
- */
 
 const PIP_TEXT: Record<LayerPipState, string> = {
   lit: 'built',
   building: 'building',
   amber: 'needs attention',
   dim: 'not built',
-}
-
-const PIP_CLASS: Record<LayerPipState, string> = {
-  lit: 'bg-[var(--jw-gold)] border-[var(--jw-gold)]',
-  building: 'border-[var(--jw-gold)] bg-transparent animate-pulse motion-reduce:animate-none',
-  amber: 'border-amber-400 bg-amber-400/40',
-  dim: 'border-[var(--jw-rule-strong)] bg-transparent',
-}
-
-function RetryCopy({ chartId, canBuild }: { chartId?: string; canBuild?: boolean }) {
-  if (chartId && canBuild) {
-    return (
-      <Link
-        href={`/clients/${chartId}/nirmana`}
-        className="jw-control jw-touch inline-flex items-center border border-[var(--jw-rule-strong)] px-3 py-1.5 text-xs text-[var(--jw-ink)] hover:border-[var(--jw-gold)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--jw-gold)]"
-      >
-        Retry in Nirmāṇa
-      </Link>
-    )
-  }
-  return <span className="text-xs text-[var(--jw-ink-dim)]">The chart owner can retry in Nirmāṇa.</span>
 }
 
 export function ChartReadinessBand({
@@ -47,108 +20,79 @@ export function ChartReadinessBand({
   chartId?: string
   canBuild?: boolean
 }) {
-  const needsAttention = readiness.state === 'needs-rebuild' || readiness.state === 'failed'
-  const attentionLayers = readiness.layerPips
-    .filter((pip) => pip.state === 'amber')
-    .map((pip) => BRAHMA_LEXICON[pip.layer].sanskrit)
+  const { status, progress, scope, attempt, needsReview, summary } = readinessDisplay(readiness)
+  const issue = readiness.state === 'needs-rebuild'
+    ? 'A build could not start.'
+    : readiness.state === 'failed' && readiness.latestAttemptState === 'completed'
+      ? 'Earlier work remains incomplete.'
+      : needsReview && !scope && readiness.state !== 'failed' && readiness.preparationDataUnavailable && !readiness.activeRunId
+        ? 'Preparation data needs a refresh.'
+        : null
   return (
-    <section aria-labelledby="jw-readiness-heading" className="jw-panel px-5 py-4" data-testid="chart-readiness-band">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-        <div className="flex items-baseline gap-3">
-          <h2 id="jw-readiness-heading" className="jw-eyebrow">
-            Computation
-          </h2>
-          <span
-            className={
-              needsAttention ? 'text-sm font-medium text-[var(--jw-danger)]' : 'text-sm font-medium text-[var(--jw-ink)]'
-            }
-          >
-            {readiness.label}
-          </span>
-        </div>
-        <span className="font-mono text-xs tabular-nums text-[var(--jw-gold)]" aria-hidden="true">
-          {readiness.percent}%
+    <section
+      aria-labelledby="jw-readiness-heading"
+      className="grid gap-2 border-y border-[var(--folio-divider)] py-2 text-sm text-[var(--folio-muted)]"
+      data-testid="chart-readiness-band"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3 id="jw-readiness-heading" className="font-medium tabular-nums text-[var(--folio-ink)]">
+          {progress ?? 'Chart preparation'}
+        </h3>
+        <span className={needsReview ? 'text-[var(--folio-attention)]' : 'text-[var(--folio-action)]'}>
+          {status}
         </span>
       </div>
-
       <div
         role="progressbar"
-        aria-label="Chart computation readiness"
+        aria-label="Chart preparation"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={readiness.percent}
-        aria-valuetext={`${readiness.label}, ${readiness.percent}%`}
-        className="mt-3 h-1 w-full overflow-hidden rounded-full bg-[var(--jw-tint)] forced-colors:border forced-colors:border-[CanvasText]"
+        aria-valuetext={summary}
+        className="h-1 overflow-hidden rounded-full bg-[var(--folio-selected)] forced-colors:border forced-colors:border-[CanvasText]"
       >
-        <div
-          className="h-full rounded-full bg-[var(--jw-gold)] transition-[width] motion-reduce:transition-none forced-colors:bg-[Highlight]"
-          style={{ width: `${readiness.percent}%` }}
-        />
+        <div className="h-full bg-[var(--folio-action)] forced-colors:bg-[Highlight]" style={{ width: `${readiness.percent}%` }} />
       </div>
-
-      <ol className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3 lg:grid-cols-6" aria-label="Layers">
-        {readiness.layerPips.map((pip) => {
-          const name = BRAHMA_LEXICON[pip.layer].sanskrit
-          return (
-            <li key={pip.layer} aria-label={`${name}: ${PIP_TEXT[pip.state]}`} className="flex items-center gap-2">
-              <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full border ${PIP_CLASS[pip.state]}`} />
-              <span aria-hidden="true" className="text-xs text-[var(--jw-ink-dim)]">{name}</span>
-              {(pip.state === 'amber' || pip.state === 'building') && (
-                <span aria-hidden="true" className="text-[11px] text-[var(--jw-ink-dim)]">
-                  ({PIP_TEXT[pip.state]})
-                </span>
-              )}
-            </li>
-          )
-        })}
-      </ol>
-
-      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[var(--jw-ink-dim)]">
-        {readiness.activeRunId && readiness.activeRunBlocksReadings !== false && (
-          <span>Build run {readiness.activeRunId.slice(0, 8)} in progress — progress updates here.</span>
+      {(attempt || issue || scope) && (
+        <p>{[attempt && `${attempt}.`, issue, scope && `${scope}.`].filter(Boolean).join(' ')}</p>
+      )}
+      {readiness.refreshWarning && (
+        <p role="status" className="text-[var(--folio-attention)]">{readiness.refreshWarning}</p>
+      )}
+      {needsReview && !canBuild && <p>Ask the chart owner or an administrator for help.</p>}
+      <div className="flex flex-wrap items-start justify-between gap-x-3">
+        {readiness.layerPips.length > 0 && (
+          <details className="min-w-0 open:w-full">
+            <summary className="min-h-11 cursor-pointer content-center rounded-sm text-[var(--folio-action)] focus-visible:outline-2 focus-visible:outline-[var(--folio-focus)]">
+              Layer details
+            </summary>
+            <ol className="grid gap-1" aria-label="Layers">
+              {readiness.layerPips.map((pip) => {
+                const name = BRAHMA_LEXICON[pip.layer].sanskrit
+                const text = pip.layer === 'brahmagyan' && readiness.completedLayerCount === 0
+                  ? 'shared foundation, not counted yet' : PIP_TEXT[pip.state]
+                return (
+                  <li
+                    key={pip.layer}
+                    aria-label={`${name}: ${text}`}
+                    className="flex flex-wrap justify-between gap-x-2 border-b border-[var(--folio-divider)] py-1"
+                  >
+                    <span>{name}</span>
+                    <span className={pip.state === 'amber' ? 'text-[var(--folio-attention)]' : undefined}>{text}</span>
+                  </li>
+                )
+              })}
+            </ol>
+            {readiness.lastActivity && <p className="mt-2">Last built {formatDate(readiness.lastActivity)}</p>}
+          </details>
         )}
-        {readiness.activeRunId && readiness.activeRunBlocksReadings === false && (
-          <span>
-            Recalibration run {readiness.activeRunId.slice(0, 8)} in progress — readings continue on the current chart.
-          </span>
-        )}
-        {readiness.lastActivity && <span>Last built {formatDate(readiness.lastActivity)}</span>}
-        {readiness.state === 'needs-rebuild' && (
-          <>
-            <span>Chart details changed and the recomputation did not start. Earlier results were cleared.</span>
-            <RetryCopy chartId={chartId} canBuild={canBuild} />
-          </>
-        )}
-        {readiness.state === 'failed' && <span>The latest build failed. Open Nirmāṇa for details.</span>}
-        {!readiness.activeRunId && readiness.state !== 'needs-rebuild' && (readiness.preparationRetryAssets?.length ?? 0) > 0 && (
-          <>
-            <span>
-              Preparation needs a retry{attentionLayers.length > 0 ? ` (${attentionLayers.join(', ')})` : ''}.
-            </span>
-            <RetryCopy chartId={chartId} canBuild={canBuild} />
-          </>
-        )}
-        {!readiness.activeRunId &&
-          readiness.state !== 'needs-rebuild' &&
-          !(readiness.preparationRetryAssets?.length ?? 0) &&
-          readiness.preparationDataUnavailable && (
-            <span>
-              {attentionLayers.length > 0
-                ? `${attentionLayers.join(', ')} needs refresh — open Nirmāṇa to update before starting readings.`
-                : 'Chart preparation needs refresh — open Nirmāṇa to update before starting readings.'}
-            </span>
-        )}
-        {!readiness.activeRunId &&
-          readiness.state !== 'needs-rebuild' &&
-          !(readiness.preparationRetryAssets?.length ?? 0) &&
-          !readiness.preparationDataUnavailable &&
-          attentionLayers.length > 0 && (
-            <span>Needs attention: {attentionLayers.join(', ')}.</span>
-        )}
-        {readiness.refreshWarning && (
-          <span role="status" className="text-amber-200/80">
-            {readiness.refreshWarning}
-          </span>
+        {needsReview && canBuild && chartId && (
+          <Link
+            href={`/clients/${chartId}/nirmana`}
+            className="inline-flex min-h-11 items-center text-[var(--folio-action)] underline underline-offset-4"
+          >
+            View preparation details
+          </Link>
         )}
       </div>
     </section>

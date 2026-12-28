@@ -21,7 +21,7 @@ const describeIf = INTEGRATION ? describe : describe.skip
 
 describeIf('get_panchanga (marsys://tool/L1/get_panchanga) — F-B28 real total_matching, live DB', () => {
   it(`[${NATIVE_CHART_ID}] default limit=200 genuinely truncates the real 221-row set — more_available must be true, not silently hidden`, async () => {
-    const result = await getPanchangaCapability.handler({ chart_id: NATIVE_CHART_ID }, undefined)
+    const result = await getPanchangaCapability.handler({ chart_id: NATIVE_CHART_ID, ayanamsha_id: 'all' }, undefined)
     expect(result.is_error).toBe(false)
     const content = result.content as Record<string, unknown>
     const rows = content['rows'] as unknown[]
@@ -29,6 +29,19 @@ describeIf('get_panchanga (marsys://tool/L1/get_panchanga) — F-B28 real total_
     expect(rows.length).toBe(200) // the default LIMIT actually caps the page
     expect(content['total_matching']).toBeGreaterThan(200) // the TRUE count, not the page size
     expect(content['more_available']).toBe(true)
+
+    // The historical truncation case spans all ayanamshas. Also walk the
+    // current primary view and check that its last page terminates.
+    const primary = { chart_id: NATIVE_CHART_ID, limit: 10 }
+    const first = await getPanchangaCapability.handler(primary, undefined)
+    expect(first.is_error).toBe(false)
+    const head = first.content as { total_matching: number; more_available: boolean }
+    expect(head.total_matching).toBeGreaterThan(primary.limit)
+    expect(head.more_available).toBe(true)
+    const last = await getPanchangaCapability.handler({ ...primary, offset: head.total_matching - 1 }, undefined)
+    expect(last.is_error).toBe(false)
+    expect(last.content).toMatchObject({ more_available: false, total_matching: head.total_matching })
+    expect((last.content as { rows: unknown[] }).rows).toHaveLength(1)
   })
 
   it(`[${NATIVE_CHART_ID}] a large-enough limit reaches the true total with more_available:false`, async () => {

@@ -25,7 +25,7 @@ export default async function CockpitLayout({ children }: { children: React.Reac
     <AppShell
       user={ctx.user}
       profile={ctx.profile}
-      breadcrumb={[{ label: 'Cockpit', current: true }]}
+      breadcrumb={[{ label: 'Operations', current: true }]}
     >
       <div className="min-h-full bg-[#0a0806]">
         <BuildHeader showAiConsole={getFlag('AI_CONSOLE_BYOK')} />

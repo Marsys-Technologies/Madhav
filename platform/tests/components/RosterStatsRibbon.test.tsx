@@ -1,48 +1,22 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { RosterStatsRibbon } from '@/components/dashboard/RosterStatsRibbon'
 
 describe('RosterStatsRibbon', () => {
-  it('renders all three core metric segments', () => {
-    const { getByText } = render(
-      <RosterStatsRibbon total={5} inActiveBuild={2} consumedToday={3} predictionsOverdue={0} />
-    )
-    expect(getByText('5')).toBeTruthy()
-    expect(getByText('charts')).toBeTruthy()
-    expect(getByText('2')).toBeTruthy()
-    expect(getByText('in active build')).toBeTruthy()
-    expect(getByText('3')).toBeTruthy()
-    expect(getByText('consumed today')).toBeTruthy()
+  it('reports the permitted population and zero preparing without a misleading shortcut', () => {
+    render(<RosterStatsRibbon total={5} count={5} preparingCount={0} preparing={false} onToggle={vi.fn()} />)
+    expect(screen.getByRole('status')).toHaveTextContent('5 charts')
+    expect(screen.getByText('Preparing now · 0')).toBeVisible()
+    expect(screen.queryByRole('button')).toBeNull()
   })
 
-  it('hides predictions segment when predictionsOverdue is 0', () => {
-    const { queryByText } = render(
-      <RosterStatsRibbon total={5} inActiveBuild={0} consumedToday={0} predictionsOverdue={0} />
-    )
-    expect(queryByText('predictions overdue')).toBeNull()
-  })
-
-  it('shows predictions segment when predictionsOverdue > 0', () => {
-    const { getByText } = render(
-      <RosterStatsRibbon total={5} inActiveBuild={0} consumedToday={0} predictionsOverdue={4} />
-    )
-    expect(getByText('predictions overdue')).toBeTruthy()
-    expect(getByText('4')).toBeTruthy()
-  })
-
-  it('calls onFilterShortcut when a clickable metric is pressed', () => {
-    const onFilterShortcut = vi.fn()
-    const { getAllByRole } = render(
-      <RosterStatsRibbon
-        total={5}
-        inActiveBuild={2}
-        consumedToday={0}
-        predictionsOverdue={0}
-        onFilterShortcut={onFilterShortcut}
-      />
-    )
-    const buttons = getAllByRole('button')
-    buttons[0].click()
-    expect(onFilterShortcut).toHaveBeenCalledWith('buildMax', '99')
+  it('reports filtered scope, exposes selection and toggles the exact preparing predicate', () => {
+    const toggle = vi.fn()
+    render(<RosterStatsRibbon total={5} count={2} preparingCount={2} preparing onToggle={toggle} />)
+    expect(screen.getByRole('status')).toHaveTextContent('2 of 5 charts')
+    const shortcut = screen.getByRole('button', { name: 'Preparing now · 2' })
+    expect(shortcut).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(shortcut)
+    expect(toggle).toHaveBeenCalledOnce()
   })
 })

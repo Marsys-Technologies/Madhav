@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { usePathname } from 'next/navigation'
 import { PROBE_USER_ID } from '@/lib/metering/attribution'
 
 type Scope = 'mine' | 'portal' | 'user'
@@ -25,6 +26,13 @@ interface ObservatoryContext {
 const Context = createContext<ObservatoryContext | null>(null)
 
 export function ObservatoryScope({ children, admin, userId }: { children: React.ReactNode; admin: boolean; userId: string }) {
+  // Only filters and key assignment need the directory. People management
+  // owns a separate query with its own refresh and mutation lifecycle.
+  const path = usePathname()
+  const needsDirectory = admin && (
+    path === '/admin/activity' || path === '/admin/analytics' ||
+    path === '/admin/mcp/keys' || path?.startsWith('/observatory')
+  )
   const [scope, setScope] = useState<Scope>('mine')
   const [selectedUserId, setSelectedUserId] = useState('')
   const [period, setPeriod] = useState<Period>('30d')
@@ -33,16 +41,22 @@ export function ObservatoryScope({ children, admin, userId }: { children: React.
   const [usersError, setUsersError] = useState(false)
   const [clock] = useState(() => Date.now())
   useEffect(() => {
-    if (!admin) return
-    let cancelled = false
-    fetch('/api/admin/users', { cache: 'no-store' }).then(async response => {
+    if (!needsDirectory) return
+    const controller = new AbortController()
+    fetch('/api/admin/users', { cache: 'no-store', signal: controller.signal }).then(async response => {
       if (!response.ok) throw Error('Users unavailable')
       const data = await response.json() as { users?: { id: string; name: string | null; username: string | null; email: string | null; status?: string }[] }
-      if (!cancelled) setUsers((data.users ?? []).map(user => ({ id: user.id,
+      if (controller.signal.aborted) return
+      setUsersError(false)
+      setUsers((data.users ?? []).map(user => ({ id: user.id,
         name: user.id === PROBE_USER_ID ? 'System probe' : user.name || user.username || user.email || 'Member without a name',status:user.status })))
-    }).catch(() => { if (!cancelled) setUsersError(true) }).finally(() => { if (!cancelled) setUsersLoading(false) })
-    return () => { cancelled = true }
-  }, [admin,userId])
+    }).catch(() => {
+      if (controller.signal.aborted) return
+      setUsers([])
+      setUsersError(true)
+    }).finally(() => { if (!controller.signal.aborted) setUsersLoading(false) })
+    return () => controller.abort()
+  }, [needsDirectory, userId])
   const value = useMemo(() => {
     const now = new Date(clock)
     const from = new Date(clock)

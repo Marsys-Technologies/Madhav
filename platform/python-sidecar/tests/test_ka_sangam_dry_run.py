@@ -144,7 +144,7 @@ def test_cli_dry_run_failure_rolls_back_and_never_commits(cli_fixture, monkeypat
     assert 'COMPLETE:' not in caplog.text
 
 
-def test_cli_non_dry_run_preserves_setup_predelete_read_and_write_commits(cli_fixture, monkeypatch, caplog):
+def test_cli_non_dry_run_commits_only_after_success(cli_fixture, monkeypatch, caplog):
     cli, conn, cursor, fetch, run = cli_fixture
     monkeypatch.setattr(sys, 'argv', ['run_ka_sangam_prod.py'])
     sequence = MagicMock()
@@ -156,13 +156,25 @@ def test_cli_non_dry_run_preserves_setup_predelete_read_and_write_commits(cli_fi
         cli.main()
     assert not conn.read_only
     assert [call[0] for call in sequence.mock_calls] == [
-        'execute', 'execute', 'execute', 'commit',
-        'execute', 'commit', 'fetch', 'commit', 'run', 'commit',
+        'execute', 'execute', 'execute', 'fetch', 'run', 'commit',
     ]
     conn.rollback.assert_not_called()
     conn.close.assert_called_once_with()
-    cursor.execute.assert_any_call('DELETE FROM phala_anchors WHERE chart_id = %s AND anchor_source = %s',
-                                   (CHART, 'convergence'))
+    assert not any('DELETE' in call.args[0] for call in cursor.execute.call_args_list)
     fetch.assert_called_once_with(conn, CHART)
     assert not run.call_args.args[0].dry_run
     assert 'COMPLETE: rows_inserted=0' in caplog.text
+
+
+def test_cli_refusal_does_not_predelete_or_commit(cli_fixture, monkeypatch):
+    from services.kala_core.writer_grain import UnboundRewriteCascades
+    cli, conn, cursor, _, run = cli_fixture
+    monkeypatch.setattr(sys, 'argv', ['run_ka_sangam_prod.py'])
+    run.side_effect = UnboundRewriteCascades('served children')
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+    assert error.value.code == 1
+    assert not any('DELETE' in call.args[0] for call in cursor.execute.call_args_list)
+    conn.commit.assert_not_called()
+    conn.rollback.assert_called_once_with()
+    conn.close.assert_called_once_with()

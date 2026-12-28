@@ -12,10 +12,11 @@ export function RefreshButton() {
     <button
       onClick={() => startTransition(() => router.refresh())}
       disabled={isPending}
-      className="inline-flex items-center gap-1.5 rounded-md border border-[#4a381c] bg-[#14110b] px-2.5 py-1.5 text-xs font-medium text-[#d2a23c] transition-colors hover:bg-[#211a10] disabled:opacity-50"
+      aria-busy={isPending}
+      className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-[#4a381c] bg-[#14110b] px-2.5 py-1.5 text-xs font-medium text-[#d2a23c] transition-colors hover:bg-[#211a10] disabled:opacity-50"
       title="Refresh page"
     >
-      <RotateCw className={`h-3.5 w-3.5 ${isPending ? 'animate-spin' : ''}`} />
+      <RotateCw className={`h-3.5 w-3.5 ${isPending ? 'motion-safe:animate-spin' : ''}`} />
       {isPending ? 'Refreshing…' : 'Refresh'}
     </button>
   )

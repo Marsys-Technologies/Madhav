@@ -1,3 +1,4 @@
+import AdvancedBuilds from '../cockpit/AdvancedBuilds'
 import { readPreparationChartName, readPreparationChartIdentity } from '@/lib/charts/pageIdentity'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
@@ -31,8 +32,10 @@ export async function generateMetadata({
 }
 
 export default async function BuildPage({
+  searchParams,
   params,
 }: {
+  searchParams?: Promise<{ advanced?: string }>
   params: Promise<{ id: string }>
 }) {
   const { id } = await params
@@ -42,6 +45,7 @@ export default async function BuildPage({
   // Deny access only to users with no permission on this chart.
   if (!access.canBuild) redirect(`/clients/${id}`)
 
+  const advanced = (await searchParams)?.advanced === '1'
   // Prefetch chart metadata server-side so CockpitShell doesn't show "Loading chart…"
   const { rows: chartRows } = await readPreparationChartIdentity(id).catch(() => ({ rows: [] }))
   const initialChartMeta = chartRows[0] ?? null
@@ -61,7 +65,14 @@ export default async function BuildPage({
           Consultation identifies any additional preparation a question needs.
         </p>
       </header>
-      <CockpitShell chartId={id} initialChartMeta={initialChartMeta} variant="preparation" />
+      <nav aria-label="Preparation views" className={styles.buildViews}>
+        <Link href={`/clients/${id}/nirmana`} aria-current={!advanced ? 'page' : undefined}>Layer preparation</Link>
+        <Link href={`/clients/${id}/nirmana?advanced=1`} aria-current={advanced ? 'page' : undefined}>Advanced builds</Link>
+      </nav>
+      {advanced
+        ? <AdvancedBuilds params={params} />
+        : <CockpitShell chartId={id} initialChartMeta={initialChartMeta} variant="preparation" canControlRun={access.role === 'super_admin'} />}
+
     </div>
   )
 }

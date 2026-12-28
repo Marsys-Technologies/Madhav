@@ -260,9 +260,38 @@ export function servedWriterHeldBackSql(aliases: ServedReceiptAliases): string {
 }
 
 /** Classification columns (beyond the receipt's own identity and state) for one receipt row. */
-export function servedReceiptColumnsSql(aliases: ServedReceiptAliases, chartParam = '$1::uuid'): string {
+export function servedReceiptColumnsSql(aliases: ServedReceiptAliases, chartParam = '$1::uuid', freshness: 'freshness' | 'f' = 'freshness'): string {
   const { receipt, receiptRun, receiptAsset } = aliases
   return `${receipt}.partition_key,
+         -- The legacy chart digest producer only preserves a non-materialized
+         -- view. Confirm the live declaration and catalogue before concluding
+         -- that it cannot have stamped rows in a shared table.
+         (${receipt}.asset_id = 'bo_samvada' AND EXISTS (
+           SELECT 1 FROM asset_registry ar
+           JOIN pg_catalog.pg_class rel ON rel.oid = to_regclass('public.vw_chart_digest')
+          WHERE ar.asset_id = ${receipt}.asset_id AND ar.is_active IS TRUE
+            AND ar.target_table = 'vw_chart_digest' AND rel.relkind = 'v'
+            AND NOT EXISTS (
+              SELECT 1 FROM pg_catalog.pg_attribute col
+               WHERE col.attrelid = rel.oid AND col.attname = 'build_id' AND NOT col.attisdropped
+            )
+         )) AS unstamped_digest_view,
+         -- The orchestrator stores registry declarations as partition keys.
+         -- Changing a declaration appends a key without removing the old one.
+         (${freshness}.freshness_state = 'stale'
+          AND ${freshness}.reasons = '["registry_changed"]'::jsonb
+          AND ${receipt}.receipt_state = 'proven'
+          AND EXISTS (
+            SELECT 1 FROM asset_registry ar
+            JOIN asset_provenance_receipts active
+              ON active.asset_id = ar.asset_id
+             AND active.partition_key = COALESCE(NULLIF(ar.natural_key_partition, ''), '__whole_asset__')
+           WHERE ar.asset_id = ${receipt}.asset_id AND ar.is_active IS NOT FALSE
+             AND active.chart_id = ${receipt}.chart_id
+             AND active.scope_key = ${receipt}.scope_key
+             AND active.partition_key <> ${receipt}.partition_key
+             AND active.observed_at > ${receipt}.observed_at
+          )) AS superseded_registry_key,
          ${receipt}.build_id::text AS receipt_build_id,
          ${servedWriterRunIdSql(aliases)}::text AS writer_run_id,
          ${servedRowsBuildIdSql(aliases)}::text AS rows_build_id,
@@ -493,22 +522,35 @@ export function chartServedGenerationFromRows(
   // Only this chart's receipts can bind a chart generation (defensive against callers that
   // share one row set between chart-scoped and global receipts).
   const chartKey = chartId.toLowerCase()
-  const rows = rawRows
+  const scopedRows = rawRows
     .filter((raw) => raw['chart_id'] === undefined
       || (typeof raw['chart_id'] === 'string' && raw['chart_id'].toLowerCase() === chartKey))
     .filter((raw) => typeof raw['asset_id'] === 'string' && raw['asset_id'].length > 0)
-    .map(toRow)
+  const rows = scopedRows.map(toRow)
+  const superseded = new Set(rows.filter((_, i) => scopedRows[i]?.['superseded_registry_key'] === true))
+  const viewOnly = new Set(rows.filter((row, i) =>
+    row.asset_id === 'bo_samvada' && scopedRows[i]?.['unstamped_digest_view'] === true))
   const byAsset = new Map<string, ResolverRow[]>()
   for (const assetId of requestedAssetIds ?? []) byAsset.set(assetId, [])
   for (const row of rows) byAsset.set(row.asset_id, [...(byAsset.get(row.asset_id) ?? []), row])
   const assets: Record<string, AssetGeneration> = {}
-  for (const assetId of [...byAsset.keys()].sort()) assets[assetId] = classifyAssetGeneration(assetId, byAsset.get(assetId)!)
+  for (const assetId of [...byAsset.keys()].sort()) {
+    const all = byAsset.get(assetId)!
+    const current = all.filter(row => !superseded.has(row))
+    const candidate = classifyAssetGeneration(assetId, current)
+    // An unserviceable replacement cannot release ANY old writer's taint.
+    assets[assetId] = candidate.state === 'resolved' || current.length === all.length
+      ? candidate : classifyAssetGeneration(assetId, all)
+  }
   const resolved = Object.values(assets).filter((asset): asset is ResolvedAssetGeneration => asset.state === 'resolved')
   // A run whose rows an unresolved asset may still hold (its last known rows build, or its
   // writer when a later attempt invalidated those rows) taints that run for shared tables.
   const taint = new Map<string, Set<string>>()
   for (const asset of Object.values(assets)) {
     if (asset.state !== 'unresolved') continue
+    // Keep the view itself unresolved. Only physical co-writers can taint
+    // another asset's rows. A missing or changed declaration fails closed.
+    if (byAsset.get(asset.asset_id)?.every(row => viewOnly.has(row))) continue
     for (const partition of asset.partitions) {
       const build = partition.rows_build_id ?? partition.writer_run_id
       if (build) taint.set(build, new Set([...(taint.get(build) ?? []), asset.asset_id]))

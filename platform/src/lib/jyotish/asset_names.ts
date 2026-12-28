@@ -75,7 +75,7 @@ export const ASSET_NAMES = {
   ph_sankrama:       { sanskrit: 'Saṅkrama',         english: 'Cross-domain spillover',      subtitle: 'Multi-hop cross-domain dynamics with lag, A→B→C cascades, conflicts',      layer: 'L4' },
   ph_pramana:        { sanskrit: 'Pramāṇa',          english: 'Falsifiability scaffolding',  subtitle: 'Machine-evaluable falsifiers + L5 onboarding contract; non-scoring',       layer: 'L4' },
   ph_phaladesa:      { sanskrit: 'Phaladeśa',        english: 'Domain result declaration',   subtitle: '7 domains × 1 row; B.11-compliant; narration via Gemini/DeepSeek only',    layer: 'L4' },
-  ph_rectification:  { sanskrit: 'Jananakāla-śuddhi', english: 'Birth-time rectification',  subtitle: 'PyJHora ascendant scan ±90 min; D43 no-auto-override; staged for review',  layer: 'L4' },
+  ph_rectification:  { sanskrit: 'Jananakāla-śuddhi', english: 'Birth-time rectification',  subtitle: 'Ascendant sign stability over ±90 min. No time estimate or automatic change.',  layer: 'L4' },
 
   // ── L5 Mīmāṃsā — Learning ────────────────────────────────────────────────
   lel_events:      { sanskrit: 'Jīvanaghaṭanā Mūla', english: 'Life Event Log (source)', subtitle: 'Per-chart user-authored life events — availability-driven calibration, no leakage', layer: 'L5' },

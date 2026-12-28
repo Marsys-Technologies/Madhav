@@ -11,7 +11,7 @@ vi.mock('@/lib/auth/chart-page-guard', () => ({ resolveChartPageAccess: resolveA
 vi.mock('next/navigation', () => ({ redirect }))
 vi.mock('@/components/cockpit/LiveBuildGraph', () => ({ LiveBuildGraph: () => null }))
 vi.mock('@/components/cockpit/AssetTable', () => ({ AssetTable: () => null }))
-import Page from '../page'
+import Page from '../AdvancedBuilds'
 
 const chartId = 'synthetic-chart'
 const chart = { id: chartId, name: 'Synthetic', birth_date: '2000-01-01', birth_time: '00:00', birth_place: 'Synthetic', created_at: '2026-01-01T00:00:00Z' }
@@ -23,7 +23,7 @@ const input = () => ({ params: Promise.resolve({ id: chartId }) })
 const propsOf = (element: ReactElement) => element.props as { chartId: string; chartName: string; birthDate: string; birthTime: string; birthPlace: string; latestBuild: unknown; latestBuildUnavailable?: boolean }
 beforeEach(() => {
   vi.clearAllMocks()
-  resolveAccess.mockResolvedValue({ canBuild: true })
+  resolveAccess.mockResolvedValue({ canBuild: true, role: 'super_admin' })
   query.mockImplementation((sql: string) => Promise.resolve({ rows: sql === chartSql ? [chart] : [] }))
 })
 
@@ -58,14 +58,14 @@ describe('saved cockpit latest run read boundary', () => {
   it('preserves the current known row and authorized chart identity fields', async () => {
     query.mockImplementation((sql: string) => Promise.resolve({ rows: sql === chartSql ? [chart] : [run] }))
     const props = propsOf(await Page(input()))
-    expect(props).toEqual({ chartId, chartName: chart.name, birthDate: chart.birth_date, birthTime: chart.birth_time, birthPlace: chart.birth_place, latestBuild: run, latestBuildUnavailable: false })
+    expect(props).toEqual({ canStop: true, chartId, chartName: chart.name, birthDate: chart.birth_date, birthTime: chart.birth_time, birthPlace: chart.birth_place, latestBuild: run, latestBuildUnavailable: false })
     expect(query.mock.calls).toEqual([[chartSql, [chartId]], [runSql, [chartId]]])
   })
 
   it('distinguishes latest lookup failure from absence while retaining independent chart fields', async () => {
     query.mockImplementation((sql: string) => sql === chartSql ? Promise.resolve({ rows: [chart] }) : Promise.reject(new Error('PRIVATE_SQL_DETAIL')))
     const props = propsOf(await Page(input()))
-    expect(props).toEqual({ chartId, chartName: chart.name, birthDate: chart.birth_date, birthTime: chart.birth_time, birthPlace: chart.birth_place, latestBuild: null, latestBuildUnavailable: true })
+    expect(props).toEqual({ canStop: true, chartId, chartName: chart.name, birthDate: chart.birth_date, birthTime: chart.birth_time, birthPlace: chart.birth_place, latestBuild: null, latestBuildUnavailable: true })
     expect(JSON.stringify(props)).not.toContain('PRIVATE_SQL_DETAIL')
     expect(query.mock.calls).toEqual([[chartSql, [chartId]], [runSql, [chartId]]])
     expect(redirect).not.toHaveBeenCalled()
@@ -100,4 +100,15 @@ describe('saved cockpit latest run read boundary', () => {
     expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy()
     expect(query.mock.calls).toEqual([[chartSql, [chartId]], [runSql, [chartId]]])
   })
+})
+
+it.each([
+  [null, '/login'],
+  [{ canBuild: false }, `/clients/${chartId}`],
+  [{ canBuild: true }, `/clients/${chartId}/nirmana?advanced=1`],
+])('routes the saved link after checking permissions without a build read', async (access, expected) => {
+  resolveAccess.mockResolvedValue(access)
+  const { default: savedLink } = await import('../page')
+  await expect(savedLink(input())).rejects.toThrow(`REDIRECT:${expected}`)
+  expect(query).not.toHaveBeenCalled()
 })

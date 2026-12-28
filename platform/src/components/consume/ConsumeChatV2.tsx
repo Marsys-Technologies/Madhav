@@ -1443,33 +1443,33 @@ function V2Thread({ chartId, chartName, buildPreparationHref, slashEnabled = fal
  * Full-screen block shown when no pyramid layers exist (chart never built).
  * Caps the user at the cockpit — they cannot proceed to chat until L1 is built.
  */
-function NoBuildGate({ cockpitHref }: { cockpitHref: string }) {
+function NoBuildGate({ chartId, chartName, preparation }: {
+  chartId: string
+  chartName: string
+  preparation?: string
+}) {
   return (
-    <div
-      className="flex flex-col items-center justify-center h-full gap-6 p-8 text-center"
-      data-testid="capability-gate-no-build"
-      role="alert"
-      aria-live="polite"
-    >
-      <div className="rounded-full bg-gray-100 p-5">
-        <svg className="h-10 w-10 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
-        </svg>
-      </div>
-      <div className="max-w-md">
-        <h2 className="text-lg font-semibold text-[var(--on-dark)]">Build required before consulting</h2>
-        <p className="mt-2 text-sm text-[var(--on-dark-mut)]">
-          This chart has not been built yet. The Gaṇita layer (L1 — Chart Facts) must complete
-          before Madhav can provide grounded astrological analysis.
+    <div className="flex h-full w-full overflow-y-auto bg-[var(--folio-panel)] p-5 text-[var(--folio-ink)]"
+      data-testid="capability-gate-no-build">
+      <section aria-labelledby="consult-wait" className="m-auto w-full max-w-lg rounded-2xl border border-[var(--folio-divider)] bg-[var(--folio-panel)] p-6 sm:p-9">
+        <p className="mb-3 text-sm text-[var(--folio-action)] [overflow-wrap:anywhere]">Consultation · {chartName}</p>
+        <h1 id="consult-wait" className="font-serif text-3xl">Chart facts are needed first</h1>
+        <p className="my-4 leading-relaxed text-[var(--folio-muted)]">
+          Madhav needs the Gaṇita chart facts before it can answer questions about this chart.{' '}
+          {preparation ? 'Open preparation to check the next step.' : 'Ask the chart owner to prepare the chart.'}
         </p>
-      </div>
-      <a
-        href={cockpitHref}
-        className="inline-flex items-center gap-2 rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition-colors"
-        data-testid="capability-gate-cockpit-link"
-      >
-        Go to build cockpit
-      </a>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          {preparation && (
+            <a href={preparation} data-testid="capability-gate-cockpit-link"
+              className="inline-flex min-h-11 items-center rounded-lg bg-[var(--folio-action)] px-4 py-2 font-semibold text-black">
+              Open chart preparation
+            </a>
+          )}
+          <a href={`/clients/${encodeURIComponent(chartId)}`} className="inline-flex min-h-11 items-center text-[var(--folio-action)] underline underline-offset-4">
+            Back to chart overview
+          </a>
+        </div>
+      </section>
     </div>
   )
 }
@@ -1478,10 +1478,10 @@ function NoBuildGate({ cockpitHref }: { cockpitHref: string }) {
  * Dismissible amber banner shown when L1 is still building.
  * Chat renders underneath — the user can type, but grounded tools are limited.
  */
-function L1BuildingBanner({ cockpitHref, onDismiss }: { cockpitHref: string; onDismiss: () => void }) {
+function L1BuildingBanner({ cockpitHref, onDismiss }: { cockpitHref?: string; onDismiss: () => void }) {
   return (
     <div
-      className="flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+      className="flex items-start gap-3 rounded-lg border border-[var(--folio-boundary)] bg-[var(--folio-panel)] px-4 py-3 text-sm text-[var(--folio-ink)]"
       data-testid="capability-gate-l1-building"
       role="alert"
       aria-live="polite"
@@ -1490,16 +1490,14 @@ function L1BuildingBanner({ cockpitHref, onDismiss }: { cockpitHref: string; onD
         <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
       </svg>
       <div className="flex-1">
-        <span className="font-semibold">Gaṇita layer building</span>
-        {' — '}consult is available but grounded chart-fact tools will complete after L1 finishes.{' '}
-        <a href={cockpitHref} className="underline hover:text-amber-700 font-medium">
-          Monitor progress
-        </a>
+        <span className="font-semibold">Chart facts are being prepared.</span>{' '}
+        You can ask questions now. Some chart details are still unavailable.{' '}
+        {cockpitHref && <a href={cockpitHref} className="underline underline-offset-4">Monitor progress</a>}
       </div>
       <button
         type="button"
         onClick={onDismiss}
-        className="shrink-0 rounded p-0.5 hover:bg-amber-200 focus:outline-none focus:ring-2 focus:ring-amber-400 transition-colors"
+        className="inline-flex size-11 items-center justify-center shrink-0 rounded hover:bg-[var(--folio-selected)] focus:outline-none focus:ring-2 focus:ring-amber-400 transition-colors"
         aria-label="Dismiss building banner"
         data-testid="capability-gate-l1-dismiss"
       >
@@ -1742,7 +1740,7 @@ export function ConsumeChatV2({ chartId, chartName, chartMeta, costVisibilityEna
       <CostVisibilityCtx.Provider value={costVisibilityEnabled ?? false}>
       <V2PrefsCtx.Provider value={prefsCtxValue}>
       <div className="relative flex h-full min-h-0 flex-1 w-full text-zinc-100 consume-shell bg-gray-950" data-testid="v2-chat-shell">
-        <NoBuildGate cockpitHref={capabilityGateState.cockpitHref} />
+        <NoBuildGate chartId={chartId} chartName={chartName} preparation={buildPreparationHref} />
       </div>
       </V2PrefsCtx.Provider>
       </CostVisibilityCtx.Provider>
@@ -1918,7 +1916,7 @@ export function ConsumeChatV2({ chartId, chartName, chartMeta, costVisibilityEna
               aria-label="Decrease text size"
               aria-disabled={textScale === TEXT_SCALES[0]}
               data-testid="v2-font-decrease"
-              className="flex h-7 items-center justify-center rounded px-1.5 text-[11px] font-semibold text-[color-mix(in_oklch,var(--brand-gold-cream)_50%,transparent)] hover:bg-[rgba(var(--brand-gold-rgb),0.06)] transition-colors disabled:opacity-40"
+              className="flex h-7 items-center justify-center rounded px-1.5 text-[11px] font-semibold text-[color-mix(in_oklch,var(--brand-gold-cream)_60%,transparent)] hover:bg-[rgba(var(--brand-gold-rgb),0.06)] transition-colors disabled:opacity-40"
             >
               Aa−
             </button>
@@ -1928,7 +1926,7 @@ export function ConsumeChatV2({ chartId, chartName, chartMeta, costVisibilityEna
               aria-label="Increase text size"
               aria-disabled={textScale === TEXT_SCALES[TEXT_SCALES.length - 1]}
               data-testid="v2-font-increase"
-              className="flex h-7 items-center justify-center rounded px-1.5 text-[11px] font-semibold text-[color-mix(in_oklch,var(--brand-gold-cream)_50%,transparent)] hover:bg-[rgba(var(--brand-gold-rgb),0.06)] transition-colors disabled:opacity-40"
+              className="flex h-7 items-center justify-center rounded px-1.5 text-[11px] font-semibold text-[color-mix(in_oklch,var(--brand-gold-cream)_60%,transparent)] hover:bg-[rgba(var(--brand-gold-rgb),0.06)] transition-colors disabled:opacity-40"
             >
               Aa+
             </button>
@@ -1957,7 +1955,7 @@ export function ConsumeChatV2({ chartId, chartName, chartMeta, costVisibilityEna
         {capabilityGateState?.state === 'l1-building' && !l1BannerDismissed && (
           <div className="px-4 md:px-6 pt-2 shrink-0">
             <L1BuildingBanner
-              cockpitHref={capabilityGateState.cockpitHref}
+              cockpitHref={buildPreparationHref}
               onDismiss={() => setL1BannerDismissed(true)}
             />
           </div>

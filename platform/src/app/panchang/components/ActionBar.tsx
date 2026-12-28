@@ -192,6 +192,10 @@ function CalendarExportDropdown({
   }
 
   async function handleSubscribe() {
+    if (location.label.startsWith('Custom')) {
+      onToast('For custom coordinates, download the day file. Select a city for a rolling feed.')
+      return
+    }
     setSubscribing(true)
     try {
       const r = await fetch('/api/panchang/feed/subscribe', {

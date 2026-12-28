@@ -62,7 +62,11 @@ export async function classical_text_search(
     return { results: [], total: 0, query_used: queryText }
   }
 
-  const cap = Math.min(limit, 20)
+  const cap = Math.max(0, Math.min(Math.trunc(limit), 20))
+
+  // Accept a short school name at the API boundary. The corpus stores
+  // namespaced IDs. Never strip another tradition's explicit namespace.
+  const schoolIds = schools?.map(s => s.includes(':') ? s : 'vedic:' + s)
 
   // Try vector search first
   const embedding = await getEmbeddingForQuery(queryText)
@@ -94,9 +98,9 @@ export async function classical_text_search(
     `
     const params: unknown[] = [embeddingStr]
 
-    if (schools && schools.length > 0) {
+    if (schoolIds?.length) {
       sql += ` AND c.tradition_school = ANY($${params.length + 1}::text[])`
-      params.push(schools)
+      params.push(schoolIds)
     }
 
     sql += ` ORDER BY c.embedding <=> $1::vector LIMIT $${params.length + 1}`
@@ -116,79 +120,25 @@ export async function classical_text_search(
 
   // If no embedding or no results, fall back to full-text search
   if (rows.length === 0) {
-    const tsQuery = queryText
-      .trim()
-      .split(/\s+/)
-      .filter(w => w.length > 2)
-      .map(w => `${w}:*`)
-      .join(' & ')
-
-    let sql = `
-      SELECT
-        c.chunk_id,
-        c.text_id,
-        c.chapter,
-        c.verse_ref,
-        c.content_en,
-        c.tradition_school,
-        ts_rank(to_tsvector('english', c.content_en), to_tsquery('english', $1))::float AS rank
-      FROM classical_text_chunks c
-      WHERE to_tsvector('english', c.content_en) @@ to_tsquery('english', $1)
-    `
-    const params: unknown[] = [tsQuery]
-
-    if (schools && schools.length > 0) {
-      sql += ` AND c.tradition_school = ANY($${params.length + 1}::text[])`
-      params.push(schools)
-    }
-
-    sql += ` ORDER BY rank DESC LIMIT $${params.length + 1}`
-    params.push(cap)
-
-    try {
-      const result = await query<{
-        chunk_id: string
-        text_id: string
-        chapter: number | null
-        verse_ref: string | null
-        content_en: string
-        tradition_school: string | null
-        rank: number
-      }>(sql, params)
+    // Treat punctuation as a separator, never as tsquery operators. Try all
+    // terms first so a partial match cannot displace a precise citation.
+    const words = [...new Set(queryText.toLowerCase().match(/[\p{L}\p{M}\p{N}]{3,}/gu) ?? [])]
+      .filter(word => word.length <= 80).slice(0, 32)
+    if (!words.length) return { results: [], total: 0, query_used: queryText }
+    const terms = words.map(word => `${word}:*`)
+    for (const join of [' & ', ' | ']) {
+      const result = await query<(typeof rows)[number]>(`
+        SELECT c.chunk_id, c.text_id, c.chapter, c.verse_ref, c.content_en,
+               c.tradition_school,
+               ts_rank(to_tsvector('english', c.content_en), q.terms)::float AS rank
+          FROM classical_text_chunks c
+         CROSS JOIN to_tsquery('english', $1) AS q(terms)
+         WHERE to_tsvector('english', c.content_en) @@ q.terms
+           AND ($2::text[] IS NULL OR c.tradition_school = ANY($2::text[]))
+         ORDER BY (lower(c.text_id) = ANY($3::text[])) DESC, rank DESC, c.chunk_id
+         LIMIT $4`, [terms.join(join), schoolIds?.length ? schoolIds : null, words, cap])
       rows = result.rows
-    } catch {
-      // FTS query parse error — fallback to ILIKE
-      let sql2 = `
-        SELECT
-          c.chunk_id,
-          c.text_id,
-          c.chapter,
-          c.verse_ref,
-          c.content_en,
-          c.tradition_school,
-          0.5::float AS rank
-        FROM classical_text_chunks c
-        WHERE c.content_en ILIKE $1
-      `
-      const params2: unknown[] = [`%${queryText.substring(0, 50)}%`]
-
-      if (schools && schools.length > 0) {
-        sql2 += ` AND c.tradition_school = ANY($${params2.length + 1}::text[])`
-        params2.push(schools)
-      }
-      sql2 += ` ORDER BY rank DESC LIMIT $${params2.length + 1}`
-      params2.push(cap)
-
-      const result2 = await query<{
-        chunk_id: string
-        text_id: string
-        chapter: number | null
-        verse_ref: string | null
-        content_en: string
-        tradition_school: string | null
-        rank: number
-      }>(sql2, params2)
-      rows = result2.rows
+      if (rows.length || terms.length === 1) break
     }
   }
 
@@ -198,7 +148,7 @@ export async function classical_text_search(
     chapter: r.chapter !== null ? String(r.chapter) : null,
     verse_range: r.verse_ref ?? null,
     text: r.content_en ?? '',
-    confidence_baseline: Math.max(0, Math.min(1, Number(r.rank) || 0.5)),
+    confidence_baseline: Math.max(0, Math.min(1, Number(r.rank) || 0)),
     tier: 1,
     school: r.tradition_school ?? null,
   }))

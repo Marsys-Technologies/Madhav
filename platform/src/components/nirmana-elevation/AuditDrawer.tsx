@@ -2,6 +2,7 @@
 
 import type { RefObject } from 'react'
 import { FileSearch, X } from 'lucide-react'
+import { affectedAssetCount } from './vocab'
 import type { NirmanaElevationSnapshotV2 } from '@/lib/nirmana-elevation/types'
 import {
   Sheet,
@@ -61,6 +62,7 @@ export function AuditDrawer({ snapshot, assetId, open, onOpenChange, finalFocus 
   const evidence = evidenceFor(snapshot, assetId)
   const receipts = receiptsFor(snapshot, assetId)
   const ledgerReferences = ledgerReferencesFor(snapshot, assetId, receipts)
+  const affectedCount = affectedAssetCount(snapshot.program_sync)
   const programMonitor = snapshot.sources.find((source) => source.source_id === 'program_monitor')
 
   return <Sheet open={open} onOpenChange={onOpenChange}>
@@ -117,17 +119,17 @@ export function AuditDrawer({ snapshot, assetId, open, onOpenChange, finalFocus 
           </dl>
           <p className="mt-2 break-all font-mono text-xs text-brand-text-1">Candidate label catalogue: {snapshot.program_sync.candidate_catalogue_sha256 ?? 'Not available'}</p>
           <div className="mt-2 rounded-lg border border-brand-border bg-brand-surface p-3">
-            <p className="text-xs text-brand-text-3">Affected assets · {snapshot.program_sync.affected_asset_ids.length}</p>
+            <p className="text-xs text-brand-text-3">Affected assets · {affectedCount ?? 'Unknown'}</p>
             {snapshot.program_sync.affected_asset_ids.length > 0
               ? <ul className="mt-1 space-y-1">{snapshot.program_sync.affected_asset_ids.map((affectedAssetId) => <li key={affectedAssetId} className="break-all font-mono text-xs text-brand-text-1">{affectedAssetId}</li>)}</ul>
-              : <p className="mt-1 text-xs text-brand-text-1">None reported.</p>}
+              : <p className="mt-1 text-xs text-brand-text-1">{affectedCount === null ? 'Comparison unavailable.' : 'None reported.'}</p>}
           </div>
         </section>
 
         <section aria-labelledby="audit-contradictions-heading">
           <h3 id="audit-contradictions-heading" className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-text-1">Contradictions and gaps</h3>
           {[...snapshot.data_quality.contradictions, ...snapshot.data_quality.gaps].length > 0
-            ? <ul className="mt-2 list-disc space-y-1 rounded-lg border border-brand-warn/50 bg-brand-warn/10 px-7 py-3">{[...snapshot.data_quality.contradictions, ...snapshot.data_quality.gaps].map((item) => <li key={item}>{item}</li>)}</ul>
+            ? <ul className="mt-2 list-disc space-y-1 rounded-lg border border-brand-warn/50 bg-brand-warn/10 px-7 py-3">{[...snapshot.data_quality.contradictions, ...snapshot.data_quality.gaps].map((item) => <li key={item} className="whitespace-pre-line wrap-anywhere">{item}</li>)}</ul>
             : <p className="mt-2 rounded-lg border border-brand-border bg-brand-surface p-3 text-brand-text-3">None recorded.</p>}
         </section>
 

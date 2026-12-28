@@ -32,7 +32,7 @@ describeIf('get_nakshatra (marsys://tool/L1/get_nakshatra) — live DB', () => {
     }
     for (const [domain, expected] of Object.entries(expectedPerDomain)) {
       const result = await getNakshatraCapability.handler(
-        { chart_id: NATIVE_CHART_ID, domain, limit: 2000 },
+        { chart_id: NATIVE_CHART_ID, domain, ayanamsha_id: 'all', limit: 2000 },
         undefined,
       )
       expect(result.is_error).toBe(false)
@@ -61,7 +61,7 @@ describeIf('get_nakshatra (marsys://tool/L1/get_nakshatra) — live DB', () => {
     }
   })
 
-  it('an ayanamsha_id filter narrows every returned row to that ayanamsha', async () => {
+  it('a mixed Lahiri page retains labelled KP and cross-ayanamsha facts in their own frames', async () => {
     const result = await getNakshatraCapability.handler(
       { chart_id: NATIVE_CHART_ID, ayanamsha_id: 'lahiri_chitrapaksha', limit: 2000 },
       undefined,
@@ -70,8 +70,16 @@ describeIf('get_nakshatra (marsys://tool/L1/get_nakshatra) — live DB', () => {
     const content = result.content as Record<string, unknown>
     const rows = content['rows'] as Array<Record<string, unknown>>
     expect(rows.length).toBeGreaterThan(0)
+    const kp = ['graha_kp_lords', 'cusp_kp_lords', 'kp_house_significators', 'kp_planet_significations']
+    expect(new Set(rows.map(r => r['ayanamsha_id']))).toEqual(new Set(['krishnamurti', 'INVARIANT', 'lahiri_chitrapaksha']))
     for (const r of rows) {
-      expect(r['ayanamsha_id']).toBe('lahiri_chitrapaksha')
+      const category = String(r['fact_category'])
+      if (kp.includes(category)) {
+        expect(r['ayanamsha_id']).toBe('krishnamurti')
+        expect(r['frame_label']).toBe('KP frame (Krishnamurti ayanamsha)')
+      } else {
+        expect(r['ayanamsha_id']).toBe(category === 'nakshatra_cross_ayanamsha' ? 'INVARIANT' : 'lahiri_chitrapaksha')
+      }
     }
   })
 })

@@ -33,6 +33,8 @@ import argparse
 import json
 import os
 import sys
+from decimal import Decimal
+from typing import NamedTuple
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "python-sidecar"))
 
@@ -55,8 +57,9 @@ from brahmagyan.verification_vocab import (  # noqa: E402
 #: `[r for r in rows if r["level_n"] == 1]`, and `_verify_vimshottari` is additionally
 #: pre-filtered on `kp_sublevel is None` at its call site.
 #:
-#: An absent predicate does not exempt a verified claim. chart_facts and chart_divisionals
-#: report incomplete coverage below. Other undeclared tables with verified claims still fail.
+#: The chart_facts, bodha_msr_signals and kala_tithi_pravesha checks below replay evidence
+#: rather than count category matches. Unrecognised chart_facts and chart_divisionals remain
+#: incomplete. An undeclared table with verified claims still fails.
 EXAMINED_PREDICATE: dict[str, str] = {
     # PR #1056 (2026-08-05) wired `_apply_vimshottari_independent_verification` into
     # ga_dashas_writer.build_system()'s vimshottari branch: every level_n 1-4, non-KP vimshottari
@@ -88,12 +91,171 @@ def _tables_with_column(cur) -> list[str]:
     return [r[0] for r in cur.fetchall()]
 
 
+class _Fact(NamedTuple):
+    chart: object
+    frame: str
+    id: str
+    category: str
+    key: str
+    subject: str
+    num: Decimal | None
+    text: str | None
+    tolerance: float | None
+    source: str
+    engine: str
+
+
+def _longitude(value) -> bool:
+    return type(value) in (int, float, Decimal) and 0 <= float(value) < 360
+
+
+def _kp_matches(fact, positions, divisions) -> bool:
+    """Replay both paths used by ga_kp_significators, including the actual L0 citation."""
+    from brahmagyan.l0_kp_sublord_division import lookup_division
+    from ga_writers.ga_kp_significators import PLANET_TO_SUBJECT, SIGNIFYING_BODIES
+    from ga_writers.ga_nakshatra_compute import compute_kp_lords
+
+    keys = ("star_lord", "sub_lord")
+    if fact.key not in keys or fact.subject not in {PLANET_TO_SUBJECT[b] for b in SIGNIFYING_BODIES}:
+        return False
+    lon = positions.get((fact.chart, fact.frame, fact.subject))
+    if lon is None:
+        return False
+    ref = lookup_division(lon, divisions)
+    live = compute_kp_lords(lon)
+    return (all(ref[k] == live[k] for k in keys)
+            and fact.num is None and fact.text == ref[fact.key]
+            and fact.source == f"ga_nakshatra:kp_significators:REF bg_kp_sublord_division:division_index={ref['division_index']}")
+
+
+def _solar_matches(fact, positions, sign_lords, nak_lords) -> bool:
+    """BPHS Ch.3 over the source Sun. Check each stored field, never broadcast longitude agreement."""
+    from brahmagyan.nakshatra_vocabulary import nakshatra_number
+    from ga_writers.ga_sensitive_writer import SIGNS, UPAGRAHA_TWO_PASS_TOLERANCE_ARCSEC as tolerance
+
+    sun = positions.get((fact.chart, fact.frame, "SUN"))
+    if (sun is None or not fact.engine or fact.source != f"pyjhora_adapter.sensitive/{fact.engine}"
+            or fact.tolerance is None or not 0 <= fact.tolerance <= tolerance):
+        return False
+    dhuma = sun + 400 / 3  # 133°20′
+    angles = {"DHUMA": dhuma, "VYATIPATA": -dhuma, "PARIVESHA": 180 - dhuma,
+              "INDRACHAPA": dhuma - 180, "UPAKETU": sun - 30}
+    if fact.subject not in angles:  # KALA has no independent path.
+        return False
+    angle = angles[fact.subject] % 360
+    if fact.key == "longitude_sidereal":
+        return (fact.text is None and _longitude(fact.num)
+                and abs((float(fact.num) - angle + 180) % 360 - 180) * 3600 <= tolerance)
+    sign = int(angle / 30)
+    nak = int(angle * 27 / 360)
+    if fact.key == "house_d1":
+        lagna = positions.get((fact.chart, fact.frame, "LAGNA"))
+        return lagna is not None and fact.text is None and fact.num == (sign - int(lagna / 30)) % 12 + 1
+    if fact.key == "pada":
+        return fact.text is None and fact.num == int(angle * 108 / 360) % 4 + 1
+    if fact.num is not None or not fact.text:
+        return False
+    if fact.key == "nakshatra":
+        return nakshatra_number(fact.text) == nak + 1  # Includes registered historical spellings.
+    return fact.text == {"sign": SIGNS[sign], "sign_lord": sign_lords.get(SIGNS[sign]),
+                         "nakshatra_lord": nak_lords.get(nak % 9)}.get(fact.key)
+
+
+def _fact_evidence(cur) -> tuple[dict[str, _Fact], int, int]:
+    """Only successfully replayed facts may support a downstream signal."""
+    cur.execute("""
+        SELECT chart_id, ayanamsha_id, fact_id, fact_category, fact_key, fact_subject,
+               fact_value_num, fact_value_text, tolerance_arcsec, source_calculation, engine_version
+          FROM chart_facts WHERE verification_pass_status = ANY(%s)
+    """, (sorted(VERIFIED_STATUSES),))
+    facts = [_Fact(*row) for row in cur.fetchall()]
+    kp = [f for f in facts if f.category == "kp_planet_significations"]
+    solar = [f for f in facts if f.category == "upagraha_position"]
+    if not (kp or solar):
+        return {}, 0, len(facts)
+
+    # An ambiguous source is missing evidence. Never select one arbitrary generation.
+    cur.execute("""
+        SELECT chart_id, ayanamsha_id, fact_subject, min(fact_value_num)
+          FROM chart_facts WHERE fact_category = 'graha_position' AND fact_key = 'longitude_sidereal'
+         GROUP BY chart_id, ayanamsha_id, fact_subject HAVING count(*) = 1
+    """)
+    positions = {(c, a, s): float(lon) for c, a, s, lon in cur.fetchall() if _longitude(lon)}
+    passed = {}
+    if kp:
+        from brahmagyan.l0_kp_sublord_division import load_divisions
+
+        divisions = load_divisions(cur.connection)
+        passed.update((f.id, f) for f in kp if _kp_matches(f, positions, divisions))
+    if solar:
+        cur.execute("SELECT canonical_name_en, lord FROM reference_signs")
+        sign_lords = {name: lord.capitalize() for name, lord in cur.fetchall() if lord}
+        cur.execute("SELECT lord FROM reference_nakshatras ORDER BY nakshatra_id LIMIT 9")
+        nak_lords = {i: lord.capitalize() for i, (lord,) in enumerate(cur.fetchall()) if lord}
+        matched = [f for f in solar if _solar_matches(f, positions, sign_lords, nak_lords)]
+        anchors = {(f.chart, f.frame, f.subject, f.source, f.tolerance)
+                   for f in matched if f.key == "longitude_sidereal"}
+        passed.update((f.id, f) for f in matched
+                      if (f.chart, f.frame, f.subject, f.source, f.tolerance) in anchors)
+    examined = len(kp) + len(solar)
+    return passed, examined - len(passed), len(facts) - examined
+
+
+def _projection_matches(row, passed) -> bool:
+    """bo_laksana inherits this tier from exactly one L1 fact in the same chart and frame."""
+    chart, frame, signal_type, method, ids, config = row
+    if (method != "L1_fact_projection" or not isinstance(ids, list) or len(ids) != 1
+            or not isinstance(ids[0], str) or not isinstance(config, dict)):
+        return False
+    fact = passed.get(ids[0])
+    return (fact is not None and chart == fact.chart and frame == fact.frame
+            and signal_type == f"{fact.category}:{fact.key}"
+            and config.get("fact_key") == fact.key and config.get("fact_subject") == fact.subject
+            and config.get("fact_value_text") == fact.text
+            and not isinstance(config.get("fact_value_num"), bool)
+            and config.get("fact_value_num") == (float(fact.num) if fact.num is not None else None))
+
+
+def _tithi_matches(converged, audit, positions, natal, source) -> bool:
+    """Replay ka_tithi_pravesha's start criterion, also checking its cited L1 target (migration 670)."""
+    from services.ka_tithi_pravesha.logic import LUNAR_RETURN_TOL_DEG
+
+    if (converged is not True or not isinstance(audit, dict) or not isinstance(audit.get("start"), dict)
+            or audit["start"].get("converged") is not True or not isinstance(positions, list)
+            or not _longitude(source) or natal != round(float(source), 6)):
+        return False
+    diff = audit.get("annual_chart_moon_cross_check_diff_deg")
+    moons = [g.get("longitude_deg") for g in positions if isinstance(g, dict) and g.get("name") == "Moon"]
+    if (type(diff) not in (int, float) or not 0 <= diff <= LUNAR_RETURN_TOL_DEG
+            or len(moons) != 1 or not _longitude(moons[0])):
+        return False
+    # The target above is unrounded. Annual longitude and audit distance are each rounded to 6dp.
+    observed = abs((moons[0] - float(source) + 180) % 360 - 180)
+    return observed <= LUNAR_RETURN_TOL_DEG + 0.5001e-6 and abs(observed - diff) <= 1.0001e-6
+
+
+def _tithi_failures(cur, verified) -> int:
+    from services.ka_tithi_pravesha.writer import CANONICAL_AYANAMSHA, FORMULA_VERSION
+
+    cur.execute("""
+        SELECT t.start_converged, t.ephemeris_audit_jsonb, t.graha_positions_jsonb,
+               t.natal_moon_longitude_deg, f.fact_value_num
+          FROM kala_tithi_pravesha t LEFT JOIN chart_facts f
+            ON f.fact_id = t.moon_fact_id AND f.chart_id = t.chart_id AND f.ayanamsha_id = t.ayanamsha_id
+           AND f.fact_category = 'graha_position' AND f.fact_key = 'longitude_sidereal' AND f.fact_subject = 'MOON'
+           AND t.ayanamsha_id = %s AND t.formula_version = %s
+         WHERE t.verification_pass_status = ANY(%s)
+    """, (CANONICAL_AYANAMSHA, FORMULA_VERSION, verified))
+    return sum(not _tithi_matches(*row) for row in cur.fetchall())
+
+
 def check_claim_vs_evidence(cur, results: list[dict]) -> None:
     """CHECK 1 — every row claiming a verified tier must be one a verifier actually examined.
 
     This is the query nobody had written. The broadcast survived four campaigns because of that.
     """
     verified = sorted(VERIFIED_STATUSES)
+    evidence = None
     for tbl in _tables_with_column(cur):
         pred = EXAMINED_PREDICATE.get(tbl)
         if pred is None:
@@ -102,7 +264,29 @@ def check_claim_vs_evidence(cur, results: list[dict]) -> None:
                 (verified,),
             )
             n = cur.fetchone()[0]
-            if tbl in ("chart_facts", "chart_divisionals"):
+            if n and tbl in ("chart_facts", "bodha_msr_signals", "kala_tithi_pravesha"):
+                unknown = 0
+                if tbl == "kala_tithi_pravesha":
+                    failed = _tithi_failures(cur, verified)
+                else:
+                    if evidence is None:
+                        evidence = _fact_evidence(cur)
+                    if tbl == "chart_facts":
+                        _, failed, unknown = evidence
+                    else:
+                        cur.execute("""
+                            SELECT chart_id, ayanamsha_id, signal_type_id, verification_method,
+                                   constituent_facts_array, configuration_jsonb
+                              FROM bodha_msr_signals WHERE verification_pass_status = ANY(%s)
+                        """, (verified,))
+                        failed = sum(not _projection_matches(row, evidence[0]) for row in cur.fetchall())
+                results.append({
+                    "check": "claim_vs_evidence", "table": tbl,
+                    "status": "FAIL" if failed else "INCOMPLETE" if unknown else "PASS",
+                    "detail": (f"{n} row(s) claim a verified tier. {failed} failed replay."
+                               + (f" Examined-row coverage is unknown for {unknown} other row(s)." if unknown else "")),
+                })
+            elif tbl in ("chart_facts", "chart_divisionals"):
                 detail = (
                     f"{n} row(s) claim a verified tier. Examined-row coverage is unknown without "
                     f"a qualified row-level predicate for {tbl}."
@@ -262,6 +446,7 @@ def main() -> int:
 
     results = []
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+        cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         report = tier_report(cur)
         if args.report:
             print(json.dumps({"tier_report": report}, indent=2))

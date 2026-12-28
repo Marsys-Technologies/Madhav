@@ -39,7 +39,7 @@ import Panchang from '@/app/clients/[id]/panchang/page'
 import Timeline from '@/app/clients/[id]/timeline/layout'
 import Consultation from '@/app/clients/[id]/pariprashna/page'
 import Review from '@/app/clients/[id]/samiksha/page'
-import Cockpit from '@/app/clients/[id]/cockpit/page'
+import Cockpit from '@/app/clients/[id]/cockpit/AdvancedBuilds'
 import Edit from '@/app/clients/[id]/edit/page'
 import Preparation, { generateMetadata as preparationMetadata } from '@/app/clients/[id]/nirmana/page'
 
@@ -131,7 +131,7 @@ describe('connected Identity page contracts', () => {
   })
   it.each(['guest', 'super_admin', 'client', undefined])('keeps dashboard role=%s selection before parallel readiness/stats', async role => {
     mocks.query.mockResolvedValueOnce({ rows: role ? [{ role }] : [] }).mockResolvedValueOnce({ rows: [{ id, owner_id: uid }] })
-    await Dashboard()
+    await Dashboard({})
     expect(mocks.user).toHaveBeenCalledBefore(mocks.query)
     expect(mocks.query.mock.calls[0]).toEqual(['SELECT id, role, name, username, email, status FROM profiles WHERE id=$1', [uid]])
     const [sql, binds] = mocks.query.mock.calls[1]
@@ -150,17 +150,21 @@ describe('connected Identity page contracts', () => {
       expect(binds).toEqual([uid])
     }
     expect(mocks.query.mock.invocationCallOrder[1]).toBeLessThan(mocks.readiness.mock.invocationCallOrder[0])
-    expect(mocks.query.mock.invocationCallOrder[1]).toBeLessThan(mocks.consumed.mock.invocationCallOrder[0])
     expect(mocks.readiness).toHaveBeenCalledWith([id])
-    expect(mocks.consumed).toHaveBeenCalledWith([id])
+    if (role === 'super_admin') {
+      expect(mocks.query.mock.invocationCallOrder[1]).toBeLessThan(mocks.consumed.mock.invocationCallOrder[0])
+      expect(mocks.consumed).toHaveBeenCalledWith([id])
+    } else {
+      expect(mocks.consumed).not.toHaveBeenCalled()
+    }
   })
   it('redirects unsigned dashboard before profile/roster reads and propagates roster errors before readiness', async () => {
     mocks.user.mockResolvedValueOnce(null)
-    await expect(Dashboard()).rejects.toThrow('redirect:/login')
+    await expect(Dashboard({})).rejects.toThrow('redirect:/login')
     expect(mocks.query).not.toHaveBeenCalled()
     const failure = new Error('roster failed')
     mocks.query.mockResolvedValueOnce({ rows: [] }).mockRejectedValueOnce(failure)
-    await expect(Dashboard()).rejects.toBe(failure)
+    await expect(Dashboard({})).rejects.toBe(failure)
     expect(mocks.readiness).not.toHaveBeenCalled()
     expect(mocks.consumed).not.toHaveBeenCalled()
   })

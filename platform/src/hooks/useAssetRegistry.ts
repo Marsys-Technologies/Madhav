@@ -19,7 +19,6 @@ export function useAssetRegistry(): {
   const refetch = useCallback(() => setTick((t) => t + 1), [])
 
   useEffect(() => {
-    console.log('[AR] effect start, tick=', tick)
     const controller = new AbortController()
     let cancelled = false
 
@@ -30,34 +29,28 @@ export function useAssetRegistry(): {
         // On manual refresh (tick > 0), append a cache-buster so the ISR cache key
         // is unique and Next.js returns a fresh response rather than the 60s stale one.
         const url = tick > 0 ? `/api/cockpit/registry?_t=${Date.now()}` : '/api/cockpit/registry'
-        console.log('[AR] fetching', url)
         const r = await fetch(url, {
           credentials: 'include',
           signal: controller.signal,
         })
-        console.log('[AR] response ok=', r.ok, 'status=', r.status, 'cancelled=', cancelled)
-        if (cancelled) { console.log('[AR] cancelled after fetch'); return }
+        if (cancelled) return
         if (!r.ok) throw new Error(`HTTP ${r.status}`)
         const body = await r.json()
-        console.log('[AR] body parsed, assets count=', body?.data?.assets?.length, 'cancelled=', cancelled)
-        if (cancelled) { console.log('[AR] cancelled after parse'); return }
-        setAssets(body?.data?.assets ?? [])
+        if (cancelled) return
+        if (body?.errors?.length || !Array.isArray(body?.data?.assets)) throw new Error('Invalid registry response')
+        setAssets(body.data.assets)
         setError(null)
-        console.log('[AR] setAssets called with', body?.data?.assets?.length, 'items')
       } catch (e) {
-        console.log('[AR] catch:', (e as Error)?.name, (e as Error)?.message)
         if (cancelled) return
         if ((e as Error)?.name === 'AbortError') return
-        setError((e as Error)?.message ?? 'Failed to load registry')
+        setError('The list of preparation assets could not be loaded.')
       } finally {
-        console.log('[AR] finally, cancelled=', cancelled)
         if (!cancelled) setIsLoading(false)
       }
       })()
     }, 0)
 
     return () => {
-      console.log('[AR] cleanup, setting cancelled=true')
       cancelled = true
       clearTimeout(initialFetch)
       controller.abort()

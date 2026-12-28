@@ -18,6 +18,7 @@
  *   source: "mcp_primitive" and surgical: true.
  */
 
+import { isSignalValence, SIGNAL_VALENCES } from '@/lib/retrieval/signal_valence'
 import 'server-only'
 import { NextResponse } from 'next/server'
 // Trigger capability registration for all layers (L0–L5) at module load.
@@ -215,6 +216,13 @@ export async function POST(request: Request, { params }: RouteParams) {
         { status: 401 }
       )
     }
+  }
+
+  if (retrievalToolName === 'msr_sql' && toolParams.valence !== undefined && !isSignalValence(toolParams.valence)) {
+    return NextResponse.json(
+      buildErrorEnvelope({ error_class: 'validation', message: `Use a signal valence of ${SIGNAL_VALENCES.join(', ')}.` }),
+      { status: 400 },
+    )
   }
 
   // Generate a trace ID for this primitive call

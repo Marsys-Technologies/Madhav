@@ -35,7 +35,7 @@ export function CockpitIndex({ consoleEnabled }: { consoleEnabled: boolean }) {
       "Provider connections, local CLI access, custom configurations, four roles and one exact default.",
       ai.error
         ? "AI settings could not be loaded."
-        : "Default: " + describeDefault(ai.state, ai.clis),
+        : ai.loading ? "Loading AI settings…" : "Default: " + describeDefault(ai.state, ai.clis),
       "console",
     ],
     [
@@ -49,26 +49,15 @@ export function CockpitIndex({ consoleEnabled }: { consoleEnabled: boolean }) {
       "personas",
     ],
     [
-      "Sva Nirīkṣaṇa",
-      "My Observatory",
-      "Your own activity, outcomes, connection and model.",
+      "Upayoga",
+      "Usage & costs",
+      "Explore daily trends, connections and models, then inspect conversations and calls.",
       usage.isError
         ? "Activity could not be loaded."
         : usage.data
-          ? `${usage.data.transport_attempts.toLocaleString("en-IN")} API calls · ${usage.data.cli_executions.toLocaleString("en-IN")} CLI executions`
+          ? `${usage.data.transport_attempts.toLocaleString("en-IN")} API calls · ${usage.data.cli_executions.toLocaleString("en-IN")} CLI executions · ${usage.data.provider_transport_cost_usd == null ? "Provider cost not reported" : "$" + Number(usage.data.provider_transport_cost_usd).toFixed(4) + " provider-reported API cost"}`
           : "Loading activity…",
       "observatory",
-    ],
-    [
-      "Upayoga",
-      "Consumption",
-      "Usage and cost from conversations to questions to recorded calls.",
-      usage.isError
-        ? "Cost could not be loaded."
-        : usage.data?.provider_transport_cost_usd != null
-          ? `$${Number(usage.data.provider_transport_cost_usd).toFixed(4)} provider-reported API cost`
-          : "Provider cost not reported",
-      "consumption",
     ],
   ] as const;
   return (
@@ -91,8 +80,7 @@ export function CockpitIndex({ consoleEnabled }: { consoleEnabled: boolean }) {
         ))}
       </div>
       <p className="j1-note j5-cockpit-note">
-        Activity summaries cover the last 30 days. The Sanskrit names for AI
-        Cockpit and My Observatory are provisional.
+        Activity summaries cover the last 30 days. Select Details to inspect individual calls.
       </p>
     </>
   );

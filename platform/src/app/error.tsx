@@ -1,26 +1,21 @@
 'use client'
 
-import { useEffect } from 'react'
-import { Button } from '@/components/ui/button'
+import { PortalRecovery } from '@/components/shared/PortalRecovery'
 
 export default function GlobalError({
-  error,
-  reset,
+  unstable_retry, reset,
 }: {
   error: Error & { digest?: string }
-  reset: () => void
+  unstable_retry?: () => void
+  reset?: () => void
 }) {
-  useEffect(() => {
-    console.error(error)
-  }, [error])
-
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-8 text-center">
-      <h2 className="text-xl font-semibold">Something went wrong</h2>
-      <p className="text-sm text-muted-foreground max-w-sm">
-        {error.message || 'An unexpected error occurred.'}
-      </p>
-      <Button onClick={reset}>Try again</Button>
-    </div>
+    <PortalRecovery
+      title="Page unavailable"
+      message="This page could not be loaded. Try again or return to Madhav."
+      retry={unstable_retry ?? reset}
+      returnTo="/"
+      returnLabel="Go to home"
+    />
   )
 }

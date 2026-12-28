@@ -32,8 +32,6 @@ const describeIf = runIntegration ? describe : describe.skip
  *
  * Auth model: passes the API key as the MCP internal service token,
  * plus resolved principal headers matching dev-mode expectations.
- * When MCP_INTERNAL_TOKEN is not set in the dev server, service token
- * validation is bypassed in NODE_ENV=development.
  */
 async function callPrimitive(toolName: string, params: Record<string, unknown>) {
   const response = await fetch(`${BASE_URL}/api/mcp/primitives/${toolName}`, {
@@ -41,7 +39,7 @@ async function callPrimitive(toolName: string, params: Record<string, unknown>) 
     headers: {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${API_KEY}`,
-      'X-MARSYS-Chart-Id': CHART_ID,
+      'X-MCP-Chart-Id': CHART_ID,
       // Resolved principal headers required by the route handler
       'x-mcp-internal-token': API_KEY,
       'x-mcp-user': 'integration-test-user',

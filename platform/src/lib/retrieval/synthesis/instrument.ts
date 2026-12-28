@@ -25,6 +25,7 @@
  * when WP-2.2 populates them at W3; no instrument change needed.
  */
 
+import { withAnswerFreshness } from '../provenance/freshness_notes'
 import { decompose } from './intent'
 import { RegistrySurfaceGateway, type SurfaceGateway } from './surface_gateway'
 import {
@@ -56,6 +57,10 @@ export async function composeLargeN(
   params: ComposeParams,
   gateway: SurfaceGateway = new RegistrySurfaceGateway(),
 ): Promise<LargeNAnswer> {
+  return withAnswerFreshness(() => composeAnswer(params, gateway))
+}
+
+async function composeAnswer(params: ComposeParams, gateway: SurfaceGateway): Promise<LargeNAnswer> {
   const chart_id = params.chart_id
   if (!chart_id) throw new Error('[synthesis] chart_id is required — no default chart')
   const ayanamsha_id = params.ayanamsha_id ?? DEFAULT_AYANAMSHA
@@ -186,8 +191,7 @@ export async function composeLargeN(
   })
   if (tension.contradiction_count === 0) {
     disclosures.push(
-      'Contradiction stage thin: bodha_contradictions=0 for this chart (documented LCA-6/WP-2.2 ' +
-      'native-chart motif-zero defect). Disclosed, NOT fabricated — lights up at W3.',
+      'The contradiction check returned no pairs. No conclusion about agreement can be drawn.',
     )
   }
 

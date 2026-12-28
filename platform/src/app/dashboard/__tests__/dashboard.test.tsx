@@ -9,8 +9,8 @@
  * with mocked db/auth, then render the JSX result into jsdom.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { fireEvent, render, within } from '@testing-library/react'
 
 vi.mock('server-only', () => ({}))
 
@@ -112,7 +112,7 @@ beforeEach(() => {
 describe('Dashboard — role-gated roster (AC.1)', () => {
   it('redirects to /login when unauthenticated', async () => {
     mockGetServerUser.mockResolvedValue(null)
-    await expect(DashboardPage()).rejects.toThrow('NEXT_REDIRECT')
+    await expect(DashboardPage({})).rejects.toThrow('NEXT_REDIRECT')
     expect(mockRedirect).toHaveBeenCalledWith('/login')
   })
 
@@ -127,7 +127,7 @@ describe('Dashboard — role-gated roster (AC.1)', () => {
     setLayers([])
     setBuilds([])
 
-    const jsx = await DashboardPage()
+    const jsx = await DashboardPage({})
     const { getAllByTestId } = render(jsx)
 
     expect(getAllByTestId('chart-row')).toHaveLength(3)
@@ -145,7 +145,7 @@ describe('Dashboard — role-gated roster (AC.1)', () => {
     setLayers([])
     setBuilds([])
 
-    const jsx = await DashboardPage()
+    const jsx = await DashboardPage({})
     const { getAllByTestId } = render(jsx)
 
     expect(getAllByTestId('chart-row')).toHaveLength(2)
@@ -164,7 +164,7 @@ describe('Dashboard — role-gated roster (AC.1)', () => {
     setLayers([])
     setBuilds([])
 
-    const jsx = await DashboardPage()
+    const jsx = await DashboardPage({})
     expect(mockRedirect).not.toHaveBeenCalled()
 
     const { getAllByTestId } = render(jsx)
@@ -177,7 +177,7 @@ describe('Dashboard — role-gated roster (AC.1)', () => {
     setCharts([])
     setLayers([])
 
-    const jsx = await DashboardPage()
+    const jsx = await DashboardPage({})
     expect(mockRedirect).not.toHaveBeenCalled()
     const { queryAllByTestId } = render(jsx)
     expect(queryAllByTestId('chart-row')).toHaveLength(0)
@@ -190,7 +190,7 @@ describe('Dashboard — role-gated roster (AC.1)', () => {
     setLayers([])
     setBuilds([])
 
-    await DashboardPage()
+    await DashboardPage({})
     const chartFetchCall = mockQuery.mock.calls[1]
     expect(chartFetchCall[0]).toMatch(/chart_grants/)
     expect(chartFetchCall[1]).toEqual([GUEST_UID])
@@ -202,7 +202,7 @@ describe('Dashboard — role-gated roster (AC.1)', () => {
     setCharts([])
     setLayers([])
 
-    const jsx = await DashboardPage()
+    const jsx = await DashboardPage({})
     const { container } = render(jsx)
     expect(container.querySelector('[data-testid="new-client-link"]')).not.toBeNull()
 
@@ -215,7 +215,7 @@ describe('Dashboard — role-gated roster (AC.1)', () => {
     setLayers([])
     setBuilds([])
 
-    const jsx = await DashboardPage()
+    const jsx = await DashboardPage({})
     const { container } = render(jsx)
     expect(container.querySelector('[data-testid="new-client-link"]')).toBeNull()
   })
@@ -226,7 +226,7 @@ describe('Dashboard — role-gated roster (AC.1)', () => {
     setCharts([])
     setLayers([])
 
-    const jsx = await DashboardPage()
+    const jsx = await DashboardPage({})
     const { container } = render(jsx)
     const root = container.querySelector('[data-testid="dashboard-root"]')
     expect(root?.getAttribute('data-role')).toBe('guest')
@@ -246,7 +246,7 @@ describe('Dashboard — shared readiness authority (Jātaka Task 1)', () => {
       { id: 'run-b', chart_id: 'chart-b', state: 'failed', action: 'rebuild', last_error: 'JOB_DISPATCH_FAILED: spawn', created_at: '2026-09-02T00:00:00Z', started_at: null, ended_at: null },
     ])
 
-    const jsx = await DashboardPage()
+    const jsx = await DashboardPage({})
     const { getAllByTestId, getByTestId } = render(jsx)
     const rows = getAllByTestId('chart-row')
     const a = rows.find((r) => r.dataset.chartId === 'chart-a')!
@@ -273,22 +273,99 @@ describe('Dashboard — shared readiness authority (Jātaka Task 1)', () => {
     setBuilds([
       { id: 'run-a', chart_id: 'chart-a', state: 'running', action: 'rebuild', last_error: null, created_at: '2026-09-02T00:00:00Z', started_at: null, ended_at: null },
     ])
-    const { getByTestId } = render(await DashboardPage())
+    const { getByTestId } = render(await DashboardPage({}))
     expect(getByTestId('roster').dataset.inActiveBuild).toBe('1')
   })
 })
 
+describe('Save chart return', () => {
+  const id = 'decafabc-1234-4abc-8123-123456789abc'
+  const record = { id, name: 'Synthetic example', owner_id: GUEST_UID }
+  const unknown = '01234567-1234-4abc-8123-123456789abc'
+
+  async function returned(value?: string | string[], role: 'super_admin' | 'guest' = 'super_admin', rows = [record]) {
+    setUser(role === 'guest' ? GUEST_UID : SUPER_ADMIN_UID)
+    setProfile(role)
+    setCharts(rows)
+    const searchParams = Promise.resolve({ chart_created: value })
+    return render(await DashboardPage({ searchParams }))
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('links the permitted saved record without asserting a new creation, build state or recent event', async () => {
+    window.history.replaceState(null, '', `/dashboard?chart_created=${id}`)
+    const view = await returned(id)
+    const notice = within(view.getByTestId('chart-created-toast'))
+    expect(notice.getByRole('status')).toHaveTextContent('Saved chart Synthetic example')
+    expect(notice.getByRole('status')).not.toHaveTextContent(/created|ready|just now|chart ID|decafabc/i)
+    expect(notice.getByRole('link', { name: 'Open chart preparation' })).toHaveAttribute('href', `/clients/${id}/nirmana`)
+    expect(window.location.search).toBe('')
+    view.unmount()
+    expect((await returned()).queryByTestId('chart-created-toast')).toBeNull()
+  })
+
+  it.each([
+    { value: undefined },
+    { value: '' },
+    { value: 'undefined' },
+    { value: 'not-a-uuid', rows: [{ ...record, id: 'not-a-uuid' }] },
+    { value: `${id}/../other` },
+    { value: unknown },
+    { value: [id, id] },
+    { value: [id, unknown] },
+    { value: id, rows: [] },
+  ])('suppresses missing, malformed, unknown and ambiguous targets %#', async ({ value, rows }) => {
+    window.history.replaceState(null, '', '/dashboard?chart_created=untrusted&search=private')
+    const view = await returned(value, 'super_admin', rows)
+    expect(view.queryByTestId('chart-created-toast')).toBeNull()
+    expect(view.container.querySelector('a[href$="/nirmana"]')).toBeNull()
+    if (value !== undefined) expect(window.location.search).toBe('')
+  })
+
+  it.each([GUEST_UID, 'someone-else'])('does not offer this operator action to a guest with owner %s', async owner => {
+    window.history.replaceState(null, '', `/dashboard?chart_created=${id}`)
+    const view = await returned(id, 'guest', [{ ...record, owner_id: owner }])
+    expect(view.queryByTestId('chart-created-toast')).toBeNull()
+    expect(view.container.querySelector('a[href$="/nirmana"]')).toBeNull()
+    expect(window.location.search).toBe('')
+  })
+
+  it('only replaces with the bare directory, including on dismissal after a query change', async () => {
+    window.history.replaceState(null, '', `/dashboard?chart_created=${id}&q=private#secret`)
+    const replace = vi.spyOn(window.history, 'replaceState')
+    const view = await returned(id)
+    const close = view.getByRole('button', { name: 'Dismiss saved chart notice' })
+    window.history.pushState(null, '', '/dashboard?birthPlace=private#secret')
+    close.focus()
+    fireEvent.click(close)
+    expect(view.queryByTestId('chart-created-toast')).toBeNull()
+    expect(view.getByTestId('new-client-link')).toHaveFocus()
+    expect(replace.mock.calls).toEqual([[null, '', '/dashboard'], [null, '', '/dashboard']])
+  })
+
+  it.each(['madhav:session-invalidated', 'madhav:directory-home', 'pagehide'])('forgets the notice on %s', async event => {
+    const view = await returned(id)
+    expect(view.getByTestId('chart-created-toast')).toBeInTheDocument()
+    fireEvent(window, new Event(event))
+    expect(view.queryByTestId('chart-created-toast')).toBeNull()
+  })
+})
+
 describe('Nav role-gates (pure helper)', () => {
-  it('keeps Observatory out of the left sidebar because it lives inside Cockpit', () => {
+  it('keeps Observatory out of the left sidebar alongside the retired Cockpit shortcut', () => {
     const items = visibleNavItems('super_admin')
 
     expect(items.find((item) => item.key === 'aiops')).toBeUndefined()
-    expect(items.find((item) => item.key === 'cockpit')?.href).toBe('/cockpit')
+    expect(items.find((item) => item.key === 'cockpit')).toBeUndefined()
   })
 
-  it('super_admin sees Cockpit and the remaining top-level admin surfaces', () => {
+  it('super_admin sees a single Operations entry', () => {
     const keys = visibleNavItems('super_admin').map((i) => i.key)
-    expect(keys).toEqual(['roster', 'panchang', 'cockpit', 'admin'])
+    expect(keys).toEqual(['roster', 'panchang', 'admin'])
   })
 
   it('guest sees only Roster + Panchang — no admin surfaces', () => {

@@ -21,7 +21,9 @@
  *   I5 — legacy exact-keyword ILIKE path (P8 empty-with-reason) is unchanged
  */
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { query } from '@/lib/db/client'
+import * as embeddings from '@/lib/embeddings/embedText'
 import { queryClassicalTextsCapability } from '../query_classical_texts'
 
 const INTEGRATION = process.env.INTEGRATION === 'true'
@@ -61,6 +63,31 @@ describeIf('query_classical_texts — R5 W2 hybrid corpus search (live DB)', () 
     }
   }, 20000)
 
+  it('replays an indexed verse vector through real hybrid ranking without a provider call', async () => {
+    const { rows: [verse] } = await query<{ content_en: string; embedding: string; chunk_id: string }>(
+      `SELECT content_en, embedding::text, chunk_id FROM classical_text_chunks
+       WHERE embedding IS NOT NULL AND length(content_en) BETWEEN 80 AND 300
+       ORDER BY chunk_id LIMIT 1`,
+    )
+    expect(verse).toBeDefined()
+    // A stored document vector is a controlled input to the SQL ranking path.
+    // Only I1 exercises live query embedding. No vector equality across tasks is assumed.
+    const replay = vi.spyOn(embeddings, 'embedText').mockResolvedValue(JSON.parse(verse.embedding))
+    try {
+      const result = await queryClassicalTextsCapability.handler({ query_text: verse.content_en }, undefined)
+      expect(replay).toHaveBeenCalledWith(verse.content_en, 'RETRIEVAL_QUERY')
+      expect(result.is_error).toBe(false)
+      const content = result.content as { search_mode: string; citations: CitationRow[] }
+      expect(content.search_mode).toBe('hybrid_vector_keyword')
+      const match = content.citations.find(row => row.chunk_id === verse.chunk_id)
+      expect(match?.vector_score).toBeCloseTo(1, 4)
+      expect(match?.keyword_score).toBeGreaterThan(0)
+      expect(match?.verse_text_en).toBe(verse.content_en)
+    } finally {
+      replay.mockRestore()
+    }
+  }, 20000)
+
   it('I2 — `query` and `topic` aliases resolve to the same hybrid path as query_text', async () => {
     const viaQuery = await queryClassicalTextsCapability.handler({ query: 'Saturn in the 7th house' }, undefined)
     const viaTopic = await queryClassicalTextsCapability.handler({ topic: 'Saturn in the 7th house' }, undefined)
@@ -88,17 +115,16 @@ describeIf('query_classical_texts — R5 W2 hybrid corpus search (live DB)', () 
   }, 20000)
 
   it('I4 — default top_k is 5 (interpretation-intent framing); explicit top_k is honored', async () => {
-    const defaultResult = await queryClassicalTextsCapability.handler(
-      { query_text: 'planetary strength and dignity' },
-      undefined,
-    )
-    const wideResult = await queryClassicalTextsCapability.handler(
-      { query_text: 'planetary strength and dignity', top_k: 15 },
-      undefined,
-    )
+    const input = { query_text: 'planetary strength and dignity' }
+    const [defaultResult, wideResult] = await Promise.all([
+      queryClassicalTextsCapability.handler(input, undefined),
+      queryClassicalTextsCapability.handler({ ...input, top_k: 15 }, undefined),
+    ])
+    expect(defaultResult.is_error).toBe(false)
+    expect(wideResult.is_error).toBe(false)
     const c1 = defaultResult.content as { citations: CitationRow[] }
     const c2 = wideResult.content as { citations: CitationRow[] }
-    expect(c1.citations.length).toBeLessThanOrEqual(5)
+    expect(c1.citations).toHaveLength(5)
     expect(c2.citations.length).toBeGreaterThan(c1.citations.length)
     expect(c2.citations.length).toBeLessThanOrEqual(15)
   }, 20000)

@@ -22,6 +22,7 @@ import pytest
 
 from pipeline.orchestrator.writers.bo_karanajala import (
     _build_bhava_edges,
+    _build_edges_and_contradictions,
     _build_yoga_membership_edges,
     _fetch_bhava_lordship_facts,
     _fetch_occupancy_facts,
@@ -120,6 +121,7 @@ class TestBhavaEdges:
                                    lordship, occupancy, aspect, nm, NOW)
         types = {e["edge_type"] for e in edges}
         assert types == {"lordship", "occupancy", "bhava_aspect"}
+        assert {e["verification_pass_status"] for e in edges} == {"single"}
 
     def test_edges_go_graha_to_bhava(self) -> None:
         lordship, occupancy, aspect = self._facts()
@@ -192,6 +194,24 @@ def _yoga_signal(cls: str, name: str, *, graha: str | None = None,
         "verification_pass_status": "single_pass",
         "signal_type_id": f"{cls}_label:{cls}_name",
     }
+
+
+@pytest.mark.parametrize("upstream,expected", [
+    ("single_pass", "single"),
+    ("single", "single"),
+    ("divergent_flagged", "divergent_flagged"),
+    ("documented_approximation", "documented_approximation"),
+])
+def test_cgm_canonicalizes_inherited_alias_without_changing_the_source(upstream, expected):
+    signal = _yoga_signal("yoga", "Fixture", graha="Jupiter")
+    signal["verification_pass_status"] = upstream
+    nodes = _build_nodes_for_aya(CHART_ID, AYA, BUILD_ID, [signal], NOW, {})
+    assert {n["verification_pass_status"] for n in nodes if n["node_type"] == "yoga"} == {expected}
+    assert {n["verification_pass_status"] for n in nodes if n["node_type"] != "yoga"} == {"single"}
+    node_map = {("graha", "Jupiter"): "n-jup", ("domain", "health"): "n-health"}
+    edges, _ = _build_edges_and_contradictions(CHART_ID, AYA, BUILD_ID, [signal], node_map, NOW)
+    assert {e["verification_pass_status"] for e in edges} == {expected}
+    assert signal["verification_pass_status"] == upstream
 
 
 class TestYogaNodes:

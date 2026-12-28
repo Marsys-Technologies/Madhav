@@ -118,7 +118,7 @@ function paginationError(code: string, error: string, extra: Record<string, unkn
 async function tryEmbedQuery(text: string): Promise<number[] | null> {
   try {
     return await Promise.race([
-      embedText(text),
+      embedText(text, 'RETRIEVAL_QUERY'),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), EMBED_TIMEOUT_MS)),
     ])
   } catch {

@@ -67,16 +67,12 @@ _ALIAS_READER_ALLOWLIST: dict[str, str] = {
     ),
 }
 
-#: GRANDFATHERED L2 WRITERS that still emit the alias. These are NOT exempt in principle:
-#: they are L2 (`bo_*`) writers whose switch to SINGLE rides the S-L2 batch (changing them
-#: now would move the writer digests of assets under active L2 acceptance, and would
-#: change F-10 tier-inversion ranks in bo_pramana_mapa: single_pass=2 vs single=1).
-#: Value = maximum count of "single_pass" constants. The count may only go DOWN; an L1
-#: (`ga_*`) writer must never appear here.
-_GRANDFATHERED_ALIAS_EMITTERS: dict[str, int] = {
-    "pipeline/orchestrator/writers/bo_bimba.py": 4,
-    "pipeline/orchestrator/writers/bo_karanajala.py": 5,
-}
+# The former L2 writer exceptions are now at zero. Keep reader compatibility
+# with old rows, but no producer may reintroduce the deprecated alias.
+_FORMER_ALIAS_EMITTERS = (
+    "pipeline/orchestrator/writers/bo_bimba.py",
+    "pipeline/orchestrator/writers/bo_karanajala.py",
+)
 
 #: Bare-literal baselines: per writer module, the number of string constants equal to a
 #: vocabulary member (docstrings excluded; `PASS`/`pass` excluded). RATCHET -- may only
@@ -101,9 +97,7 @@ _BARE_LITERAL_BASELINE: dict[str, int] = {
     "ga_writers/ga_tajaka_writer.py": 4,
     "ga_writers/ga_vargas_writer.py": 7,
     "ga_writers/ga_yoga_writer.py": 4,
-    "pipeline/orchestrator/writers/bo_bimba.py": 4,
     "pipeline/orchestrator/writers/bo_drishti.py": 1,
-    "pipeline/orchestrator/writers/bo_karanajala.py": 8,
     "pipeline/orchestrator/writers/bo_laksana.py": 11,
     "pipeline/orchestrator/writers/bo_pramana_mapa.py": 6,
     "pipeline/orchestrator/writers/bo_sangati.py": 2,
@@ -313,7 +307,7 @@ def test_no_single_pass_emission_outside_allowlists():
     offenders: list[tuple[str, int]] = []
     for p in _sidecar_modules():
         rel = _rel(p)
-        if rel in _ALIAS_READER_ALLOWLIST or rel in _GRANDFATHERED_ALIAS_EMITTERS:
+        if rel in _ALIAS_READER_ALLOWLIST:
             continue
         tree = _parse(p)
         if tree is None:
@@ -328,18 +322,16 @@ def test_no_single_pass_emission_outside_allowlists():
     )
 
 
-def test_grandfathered_alias_emitters_only_shrink_and_are_never_l1():
-    for rel, ceiling in _GRANDFATHERED_ALIAS_EMITTERS.items():
-        assert not rel.startswith("ga_writers/"), f"{rel}: an L1 writer may not be grandfathered"
+def test_former_alias_emitters_never_regain_an_exception():
+    for rel in _FORMER_ALIAS_EMITTERS:
+        assert rel not in _ALIAS_READER_ALLOWLIST
         tree = _parse(_SIDECAR / rel)
         assert tree is not None
-        assert _alias_references(tree) <= ceiling, (
-            f"{rel} gained a 'single_pass' reference (ceiling {ceiling}); emit SINGLE instead"
-        )
+        assert _alias_references(tree) == 0, rel
 
 
 def test_allowlisted_paths_exist():
-    for rel in (*_ALIAS_READER_ALLOWLIST, *_GRANDFATHERED_ALIAS_EMITTERS, *_BARE_LITERAL_BASELINE):
+    for rel in (*_ALIAS_READER_ALLOWLIST, *_FORMER_ALIAS_EMITTERS, *_BARE_LITERAL_BASELINE):
         assert (_SIDECAR / rel).is_file(), f"stale allow-list/baseline entry: {rel}"
 
 

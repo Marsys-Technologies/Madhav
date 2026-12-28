@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import { useEntryMode } from "./useEntryMode";
 import {
   Dialog,
   DialogContent,
@@ -11,6 +12,7 @@ import {
 export const RECOVERY_SUCCESS =
   "If an active account matches that username or email, a reset link will be sent to its registered email address. Check your inbox.";
 export function RecoveryForm({ initialEmail = "" }: { initialEmail?: string }) {
+  const mode = useEntryMode();
   const [identifier, setIdentifier] = useState(initialEmail),
     [busy, setBusy] = useState(false),
     [done, setDone] = useState(false),
@@ -73,7 +75,7 @@ export function RecoveryForm({ initialEmail = "" }: { initialEmail?: string }) {
           </button>
         </>
       )}
-      <Link href="/login">← Back to sign in</Link>
+      <Link href={mode === "email" ? "/login?mode=email" : "/login"}>← Back to sign in</Link>
     </form>
   );
 }

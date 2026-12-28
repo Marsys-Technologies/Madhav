@@ -7,8 +7,7 @@ const items = [
   ["AI Cockpit", "", "aiCockpit"],
   ["AI Console", "/console", "aiConsole"],
   ["AI Personas", "/personas", "personas"],
-  ["My Observatory", "/observatory", "myObservatory"],
-  ["Consumption", "/consumption", "consumption"],
+  ["Usage & costs", "/observatory", "myObservatory"],
 ] as const;
 const activityFilters = [
   "from",
@@ -39,7 +38,7 @@ export function CockpitNav({ active, consoleEnabled }: { active: PageName; conso
           <Link
             key={href}
             href={href + query}
-            aria-current={active === name ? "page" : undefined}
+            aria-current={active === name ? "page" : active === "consumption" && name === "myObservatory" ? "location" : undefined}
           >
             {label}
           </Link>

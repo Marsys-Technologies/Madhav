@@ -49,7 +49,7 @@ jobs:
   d9-judgment-integration:
     name: register_d9_judgment.integration.test.ts (F-57 cases, both canonical charts)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
     permissions:
       contents: read
       id-token: write
@@ -107,7 +107,8 @@ jobs:
         # INTEGRATION=true is scoped to this single `vitest run <path>` invocation — see the
         # file-header comment above for why this must never become a repo-wide/job-wide env var.
         #
-        # --testTimeout=30000: vitest's own default (5000ms, unoverridden in vitest.config.ts)
+        # The 90s per-case budget covers observed 57s reads through the proxy.
+        # vitest's own default (5000ms, unoverridden in vitest.config.ts)
         # is sized for
         # local dev, where the developer machine is typically much closer to the Cloud SQL
         # instance (asia-south1) than a GitHub-hosted runner. The first real run on this
@@ -120,4 +121,4 @@ jobs:
           NODE_ENV: test
           INTEGRATION: 'true'
           DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
-        run: npx vitest run src/lib/retrieval/registry/layers/__tests__/register_d9_judgment.integration.test.ts --reporter=verbose --testTimeout=30000 --hookTimeout=30000
+        run: npx vitest run src/lib/retrieval/registry/layers/__tests__/register_d9_judgment.integration.test.ts --reporter=verbose --testTimeout=90000 --hookTimeout=90000

@@ -28,7 +28,7 @@ function setLocationSearch(search: string) {
 
 async function signIn(sessionBody: Record<string, unknown> = {}) {
   global.fetch = vi.fn(async (url: string) => {
-    if (url === '/api/auth/session') return { ok: true, json: async () => sessionBody } as Response
+    if (url === '/api/auth/session') return { ok: true, json: async () => ({ ok: true, ...sessionBody }) } as Response
     return { ok: false, json: async () => ({}) } as Response
   }) as unknown as typeof fetch
   render(<LoginPage />)

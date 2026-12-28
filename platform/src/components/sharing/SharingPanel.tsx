@@ -117,7 +117,7 @@ export function SharingPanel({ chartId, initialGrants, fetcher }: SharingPanelPr
         Sharing — view-only access
       </h3>
 
-      <form onSubmit={handleGrant} className="flex gap-2 mb-3" data-testid="grant-form">
+      <form onSubmit={handleGrant} className="mb-3 flex flex-col gap-2 sm:flex-row" data-testid="grant-form">
         <input
           type="text"
           aria-label="Principal ID (Firebase UID) to grant view access to"
@@ -126,13 +126,13 @@ export function SharingPanel({ chartId, initialGrants, fetcher }: SharingPanelPr
           onChange={(e) => setNewPrincipal(e.target.value)}
           disabled={submitting}
           data-testid="grant-principal-input"
-          className="flex-1 rounded-md border border-[rgba(212,175,55,0.28)] bg-transparent px-3 py-1.5 text-xs text-[var(--brand-gold)] placeholder:opacity-50 outline-none focus:border-[var(--brand-gold)]"
+          className="min-h-11 min-w-0 flex-1 rounded-md border border-[rgba(212,175,55,0.28)] bg-transparent px-3 py-1.5 text-xs text-[var(--brand-gold)] placeholder:opacity-50 outline-none focus:border-[var(--brand-gold)]"
         />
         <button
           type="submit"
           disabled={submitting || !newPrincipal.trim()}
           data-testid="grant-submit-button"
-          className="rounded-md border border-[rgba(212,175,55,0.32)] bg-[rgba(212,175,55,0.08)] px-3 py-1.5 text-xs font-medium text-[var(--brand-gold)] hover:bg-[rgba(212,175,55,0.16)] disabled:cursor-not-allowed disabled:opacity-50"
+          className="min-h-11 rounded-md border border-[rgba(212,175,55,0.32)] bg-[rgba(212,175,55,0.08)] px-3 py-1.5 text-xs font-medium text-[var(--brand-gold)] hover:bg-[rgba(212,175,55,0.16)] disabled:cursor-not-allowed disabled:opacity-50"
         >
           Grant
         </button>

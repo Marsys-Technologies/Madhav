@@ -144,6 +144,36 @@ run('served generation resolver against disposable PostgreSQL', () => {
     }
   })
 
+  it('requires a later, fully servable registry replacement before ignoring a stale former declaration', async () => {
+    const chart = randomUUID()
+    const old = randomUUID()
+    const next = randomUUID()
+    await query("INSERT INTO asset_registry(asset_id) VALUES ('ga_partition_test')")
+    await query(`INSERT INTO asset_output_digest_specs(asset_id, spec_sha256, spec, reviewed_at)
+                 VALUES ('ga_partition_test', $1, '{}'::jsonb, '2026-08-01T00:00:00Z')`, [spec(500)])
+    const resolve = () => resolveChartServedGeneration(chart, ['ga_partition_test'], query)
+    await query("INSERT INTO charts(id, name) VALUES ($1, 'partition transition')", [chart])
+    await buildRun(old, 'completed', '2026-09-01T01:00:00Z', '2026-09-01T02:00:00Z', chart)
+    await runAsset(old, 'ga_partition_test', 'complete', 'build', '2026-09-01T01:00:00Z', '2026-09-01T01:05:00Z')
+    await receipt('ga_partition_test', old, '2026-09-01T01:05:00Z', { chart, spec: spec(500), freshness: 'stale' })
+    await query(`UPDATE asset_freshness SET reasons = '["registry_changed"]' WHERE chart_id = $1`, [chart])
+    expect((await resolve()).served_build_ids).toEqual([])
+    await buildRun(next, 'completed', '2026-09-02T01:00:00Z', '2026-09-02T02:00:00Z', chart)
+    await runAsset(next, 'ga_partition_test', 'complete', 'build', '2026-09-02T01:00:00Z', '2026-09-02T01:05:00Z')
+    const partition = 'current declaration'
+    await receipt('ga_partition_test', next, '2026-09-02T01:05:00Z', { chart, spec: spec(500), partition })
+    expect((await resolve()).served_build_ids).toEqual([])
+    await query("UPDATE asset_registry SET natural_key_partition = $1 WHERE asset_id = 'ga_partition_test'", [partition])
+    // The registry trigger invalidates both receipts. A new build must prove the current key.
+    expect((await resolve()).served_build_ids).toEqual([])
+    await receipt('ga_partition_test', next, '2026-09-02T01:05:00Z', { chart, spec: spec(500), partition })
+    expect((await resolve()).served_build_ids).toEqual([next])
+    await receipt('ga_partition_test', next, '2026-09-02T01:05:00Z', { chart, spec: spec(500), partition, state: 'unknown' })
+    const blocked = await resolve()
+    expect(blocked.served_build_ids).toEqual([])
+    expect(blocked.assets.ga_partition_test.partitions).toHaveLength(2)
+  })
+
   it('binds every asset to the run that wrote its rows, never the chart-wide latest completed run', async () => {
     const generation = await resolveChartServedGeneration(chartId, ['ga_positions', 'ga_dashas', 'bo_grounding'], query)
 

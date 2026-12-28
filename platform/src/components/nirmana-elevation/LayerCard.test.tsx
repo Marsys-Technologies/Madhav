@@ -69,6 +69,16 @@ describe('LayerCard', () => {
     expect(screen.queryByText(/^0%/)).not.toBeInTheDocument()
   })
 
+  it('withholds layer and wave counts while the registry is reconciling', () => {
+    const snapshot = snapshotFixture()
+    const l0 = { ...layer(snapshot, 'L0'), assets_total: null, activity_state: 'unknown' as const }
+    render(<LayerCard layer={l0} assets={snapshot.assets} onOpenAudit={vi.fn()} />)
+    expect(screen.getByText('Milestone counts unavailable')).toBeVisible()
+    expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow')
+    expect(screen.queryByText(/frontier:|frozen/i)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Programme sub-wave progress')).not.toBeInTheDocument()
+  })
+
   it('is collapsed by default, expanding on click to reveal the existing LayerStage internals (eligible-next preview, wave lanes, AssetCards) unchanged', () => {
     const snapshot = snapshotFixture()
     const l3 = layer(snapshot, 'L3')

@@ -6,7 +6,7 @@ const native = '482012f1-710e-4a25-994a-93821f5871aa'
 const empty = { open_windows: [], pending_followups: [], pending_cosign: [] }
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 async function submit(chartId: string) {
-  const rendered = render(<PratikrutiClient chartId={chartId} canWrite />)
+  const rendered = render(<PratikrutiClient chartId={chartId} canWrite canAppend />)
   await userEvent.click(await screen.findByRole('button', { name: /expand/i }))
   fireEvent.change(screen.getByPlaceholderText('EVT.2026.001'), { target: { value: 'EVT.SYNTHETIC.001' } })
   fireEvent.change(rendered.container.querySelector('input[type="date"]')!, { target: { value: '2026-01-01' } })

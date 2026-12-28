@@ -111,14 +111,14 @@ describe('AppShell', () => {
     const { getByRole } = render(
       <AppShell user={BASE_USER} profile={{ role: 'guest' }} />
     )
-    expect(getByRole('link', { name: 'Jātakas' })).toBeTruthy()
+    expect(getByRole('link', { name: /Jātakas · Birth Charts/ })).toBeTruthy()
   })
 
-  it('shows Cockpit link for super_admin', () => {
+  it('shows Operations in place of Cockpit for super_admin', () => {
     const { getByRole } = render(
       <AppShell user={BASE_USER} profile={{ role: 'super_admin' }} />
     )
-    expect(getByRole('link', { name: 'Cockpit' })).toBeTruthy()
+    expect(getByRole('link', { name: /Operations/ })).toHaveAttribute('href', '/admin')
   })
 
   it('hides Cockpit link for guest role', () => {
@@ -139,7 +139,7 @@ describe('AppShell', () => {
 
       process.env.NEXT_PUBLIC_MARSYS_FLAG_AI_CONSOLE_BYOK = 'true'
       const visible = render(<AppShell user={BASE_USER} profile={{ role: 'guest' }} />)
-      expect(visible.getByRole('link', { name: 'AI Console' })).toBeTruthy()
+      expect(visible.getByRole('link', { name: /AI Console/ })).toBeTruthy()
       visible.unmount()
     } finally {
       if (original === undefined) delete process.env.NEXT_PUBLIC_MARSYS_FLAG_AI_CONSOLE_BYOK
@@ -147,19 +147,10 @@ describe('AppShell', () => {
     }
   })
 
-  it('places Information at the bottom rail and reveals Atlas as its first item', () => {
-    const { getByRole, getByText } = render(
-      <AppShell user={BASE_USER} profile={{ role: 'super_admin' }} />
-    )
-    const nav = getByRole('navigation', { name: 'Primary navigation' })
-    fireEvent.mouseEnter(nav)
-
-    const information = getByRole('button', { name: 'Information' })
-    fireEvent.click(information)
-
-    const atlas = getByRole('link', { name: 'Atlas' })
-    expect(atlas.getAttribute('href')).toBe('/information/atlas')
-    expect(getByText('Information')).toBeTruthy()
+  it('makes Atlas a direct bilingual destination without disclosure', () => {
+    const { getByRole, queryByRole } = render(<AppShell user={BASE_USER} profile={BASE_PROFILE} />)
+    expect(getByRole('link', { name: /Jñānakośa · Atlas/ })).toHaveAttribute('href', '/information/atlas')
+    expect(queryByRole('button', { name: 'Information' })).toBeNull()
   })
 
   it('keeps the admin-only Information menu hidden from guests', () => {
@@ -167,24 +158,25 @@ describe('AppShell', () => {
       <AppShell user={BASE_USER} profile={{ role: 'guest' }} />
     )
     expect(queryByRole('button', { name: 'Information' })).toBeNull()
+    expect(queryByRole('link', { name: /Atlas/ })).toBeNull()
     expect(visibleInformationNavItems('guest')).toEqual([])
   })
 
-  it('displays user initial in avatar trigger', () => {
+  it('offers account and sign out without needing an avatar disclosure', () => {
     const { getByRole } = render(
       <AppShell user={{ uid: 'u1', email: 'alice@example.com' }} profile={BASE_PROFILE} />
     )
-    const trigger = getByRole('button', { name: 'User menu' })
-    expect(trigger.textContent).toBe('A')
+    expect(getByRole('link', { name: /My Account/ })).toHaveAttribute('href', '/account')
+    expect(getByRole('button', { name: 'Sign out' })).toBeTruthy()
   })
 
   it('nav items have aria-label in collapsed state', () => {
     const { getByRole } = render(
       <AppShell user={BASE_USER} profile={BASE_PROFILE} />
     )
-    expect(getByRole('link', { name: 'Jātakas' })).toBeTruthy()
-    expect(getByRole('link', { name: 'Cockpit' })).toBeTruthy()
-    expect(getByRole('link', { name: 'Operations' })).toHaveAttribute('href', '/admin')
+    expect(getByRole('link', { name: /Jātakas · Birth Charts/ })).toBeTruthy()
+    expect(document.querySelector('a[href="/cockpit"]')).toBeNull()
+    expect(getByRole('link', { name: /Operations/ })).toHaveAttribute('href', '/admin')
   })
 
   it('shows nav labels when sidebar is hovered', () => {
@@ -194,7 +186,7 @@ describe('AppShell', () => {
     const nav = getByRole('navigation', { name: 'Primary navigation' })
     fireEvent.mouseEnter(nav)
     expect(getByText('Jātakas')).toBeTruthy()
-    expect(getByText('Cockpit')).toBeTruthy()
+    expect(getByText('Operations')).toBeTruthy()
   })
 
   it('hides nav labels after sidebar hover ends', () => {
@@ -217,7 +209,7 @@ describe('AppShell', () => {
     expect(getByText('Operations')).toBeTruthy()
   })
 
-  it('shows username in avatar row when expanded', () => {
+  it('shows username near the exit when expanded', () => {
     const { getByRole, getByText } = render(
       <AppShell
         user={{ uid: 'u1', email: 'test@example.com', name: 'Abhisek' }}
@@ -226,7 +218,7 @@ describe('AppShell', () => {
     )
     const nav = getByRole('navigation', { name: 'Primary navigation' })
     fireEvent.mouseEnter(nav)
-    expect(getByText('Abhisek')).toBeTruthy()
+    expect(getByText('Abhisek · Super Admin')).toBeTruthy()
   })
 })
 

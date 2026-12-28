@@ -127,12 +127,14 @@ describeIf('chart_query (marsys://tool/L1/chart_facts_query) — live DB', () =>
       // required_rupa must ground back to a real chart_facts.fact_id (§N.5).
       expect((f['fact_ids'] as Record<string, string>)['required_rupa']).toBeTruthy()
     }
-    // Spot-check SUN's known classical minimum shadbala (5 rupas) and that shape="rows" also serves it.
+    // Spot-check SUN's corrected minimum (390 virupas per ga_strength_writer.SHADBALA_REQUIRED_VIRUPA) and that shape="rows" also serves it.
     const sunPivot = facts.find(f => f['fact_subject'] === 'SUN')
-    expect(sunPivot?.['required_rupa']).toBe(5)
+    expect(sunPivot?.['required_rupa']).toBe(6.5)
     const rowsResult = await handler()({ chart_id: NATIVE_CHART_ID, category: 'graha_shadbala_total', shape: 'rows', limit: 100 })
     const rows = (rowsResult.content as Record<string, unknown>)['rows'] as Array<Record<string, unknown>>
-    expect(rows.some(r => r['fact_key'] === 'required_rupa')).toBe(true)
+    const sunThreshold = rows.filter(r => r['fact_key'] === 'required_rupa' && r['fact_subject'] === 'SUN')
+    expect(sunThreshold).toHaveLength(1)
+    expect(sunThreshold[0]['fact_id']).toBe((sunPivot!['fact_ids'] as Record<string, string>)['required_rupa'])
   })
 
   it('rejects an unrecognized planet name honestly (no silent empty)', async () => {

@@ -25,7 +25,7 @@ export function PanelModeToggle() {
       className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
         panelOptIn
           ? 'bg-violet-600/30 text-violet-300 border border-violet-500/40'
-          : 'bg-zinc-800/60 text-zinc-500 border border-zinc-700/40 hover:text-zinc-400 hover:bg-zinc-800'
+          : 'bg-zinc-800/60 text-zinc-400 border border-zinc-700/40 hover:text-zinc-300 hover:bg-zinc-800'
       }`}
       data-testid="v2-panel-mode-toggle"
     >

@@ -5,15 +5,19 @@ import Link from 'next/link'
 import { formatDate } from '@/lib/utils/date'
 import type { ChartWithMeta } from '@/lib/roster/types'
 
-type SortKey = 'name' | 'buildPct' | 'activity'
+import { DEFAULT_SORT, type Sort, type SortKey } from '@/lib/roster/return'
+import { DirectoryReadiness } from './DirectoryReadiness'
 
 interface RosterTableViewProps {
   charts: ChartWithMeta[]
+  descriptions?: Map<string, string>
+  sort?: Sort
+  onSortChange?: (sort: Sort) => void
 }
 
-export function RosterTableView({ charts }: RosterTableViewProps) {
-  const [sortKey, setSortKey] = useState<SortKey>('name')
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
+export function RosterTableView({ charts, descriptions, sort, onSortChange }: RosterTableViewProps) {
+  const [localSort, setLocalSort] = useState(DEFAULT_SORT)
+  const { key: sortKey, direction: sortDir } = sort ?? localSort
 
   const sorted = useMemo(() => {
     return [...charts].sort((a, b) => {
@@ -30,8 +34,8 @@ export function RosterTableView({ charts }: RosterTableViewProps) {
   }, [charts, sortKey, sortDir])
 
   function toggle(key: SortKey) {
-    if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
-    else { setSortKey(key); setSortDir('asc') }
+    const update = onSortChange ?? setLocalSort
+    update({ key, direction: sortKey === key && sortDir === 'asc' ? 'desc' : 'asc' })
   }
 
   function sortIndicator(key: SortKey) {
@@ -101,20 +105,22 @@ export function RosterTableView({ charts }: RosterTableViewProps) {
               <td className="px-3 py-2">
                 <Link
                   href={`/clients/${c.id}`}
+                  data-chart-id={c.id}
                   className="bt-heading inline-flex min-h-11 items-center break-words rounded-sm text-[var(--folio-action)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--folio-focus)]"
                 >
                   {c.name}
+                  {descriptions?.has(c.id) && <small className="ml-2 text-sm">{descriptions.get(c.id)}</small>}
                 </Link>
               </td>
               <td className="px-3 py-2">
-                <p className="bt-label text-[var(--folio-muted)]">{formatDate(c.birth_date)}</p>
-                <p className="bt-label text-[var(--folio-muted)]">{c.birth_place}</p>
+                <p className="text-sm text-[var(--folio-muted)]">{formatDate(c.birth_date)}</p>
+                <p className="text-sm text-[var(--folio-muted)]">{c.birth_place}</p>
               </td>
-              <td className="whitespace-nowrap px-3 py-2">
-                <span className="tabular-nums font-[var(--font-mono)] text-[var(--folio-action)]">{c.readiness.percent}%</span>
-                <span className="bt-label ml-2 text-[var(--folio-muted)]">{c.readiness.label}</span>
+              <td className="min-w-48 px-3 py-2">
+                <span className="text-sm tabular-nums text-[var(--folio-ink)]">{c.readiness.percent}%</span>
+                <DirectoryReadiness readiness={c.readiness} chartName={c.name} compact />
               </td>
-              <td className="whitespace-nowrap px-3 py-2 bt-label text-[var(--folio-muted)]">
+              <td className="whitespace-nowrap px-3 py-2 text-sm text-[var(--folio-muted)]">
                 {formatDate(c.lastLayerActivity)}
               </td>
             </tr>

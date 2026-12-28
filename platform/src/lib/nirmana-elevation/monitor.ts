@@ -185,6 +185,17 @@ const MONITOR_PUBLIC_DETAIL: Record<NirmanaMonitorStatusCode, string> = {
 }
 
 const SOURCE_UNAVAILABLE_CODE = 'NIRMANA_SOURCE_UNAVAILABLE'
+export const CANDIDATE_ERRORS = {
+  NIRMANA_UNRESOLVED_OBLIGATION: 'The monitor could not build a candidate. Resolve the execution obligations of the affected registry assets.',
+  NIRMANA_CANDIDATE_INVALID: 'The monitor could not build a valid campaign candidate from the registry. Review the registry and candidate rules.',
+} as const
+
+class CandidateError extends Error {
+  constructor(readonly code: keyof typeof CANDIDATE_ERRORS, readonly assetIds: string[]) {
+    super(CANDIDATE_ERRORS[code])
+  }
+}
+
 const FRESHNESS_WINDOW_SECONDS = 15 * 60
 const EMPTY_CATALOGUE_SHA256 = digest([])
 
@@ -218,7 +229,7 @@ function deriveWaveIndices(manifest: NirmanaElevationManifest): Map<string, numb
   return memo
 }
 
-export function buildNirmanaBaselineCandidate(rows: NirmanaRegistryContractRow[]): NirmanaBaselineCandidate {
+export function programmeRegistryRows(rows: NirmanaRegistryContractRow[]): NirmanaRegistryContractRow[] {
   // D-NATIVE-11 (#2258): supporting writers register in asset_registry so the
   // orchestrator runs them in dependency order, but they are not elevation-
   // denominator assets. The candidate elevation manifest — and every label,
@@ -229,7 +240,18 @@ export function buildNirmanaBaselineCandidate(rows: NirmanaRegistryContractRow[]
   // (definitions.ts isNirmanaStagedInertCandidate) — never "all inactive assets": retired identities stay in the frozen population.
   // R20-2: the candidate rule sees the COMPLETE registry first (a supporting writer depending on a candidate keeps it in the denominator), then
   // the supporting writers are removed.
-  const orderedRows = orderedRegistryRows(excludeNirmanaStagedInertCandidates(rows).filter((row) => !NIRMANA_SUPPORTING_WRITERS.has(row.asset_id)))
+  return excludeNirmanaStagedInertCandidates(rows).filter((row) => !NIRMANA_SUPPORTING_WRITERS.has(row.asset_id))
+}
+
+export function unresolvedExecutionAssetIds(population: NirmanaRegistryContractRow[]): string[] {
+  return population
+    .filter((row) => nirmanaExecutionContractForRegistryRow(row).execution_obligation === 'unresolved')
+    .map((row) => row.asset_id)
+    .sort()
+}
+
+export function buildNirmanaBaselineCandidate(rows: NirmanaRegistryContractRow[]): NirmanaBaselineCandidate {
+  const orderedRows = orderedRegistryRows(programmeRegistryRows(rows))
   const manifestWithoutWaves = NirmanaElevationManifestSchema.parse({
     chart_id: CANONICAL_NIRMANA_CHART_ID,
     assets: orderedRows.map((row) => {
@@ -473,7 +495,14 @@ async function loadMonitorInputs(client: MonitorReadClient, onExcluded: (exclude
   // F4 (N-137 review): the exclusions are computed and REPORTED before the baseline is built, so a baseline that throws (an unresolved asset in the denominator) still shows what was excluded
   const excludedStagedCandidates = excludedNirmanaStagedInertCandidates(registry.rows)
   onExcluded(excludedStagedCandidates)
-  const candidate = buildNirmanaBaselineCandidate(registry.rows)
+  let candidate: NirmanaBaselineCandidate
+  try {
+    candidate = buildNirmanaBaselineCandidate(registry.rows)
+  } catch {
+    // Diagnose the same population, without interpreting or persisting exception text.
+    const unresolved = unresolvedExecutionAssetIds(programmeRegistryRows(registry.rows))
+    throw new CandidateError(unresolved.length ? 'NIRMANA_UNRESOLVED_OBLIGATION' : 'NIRMANA_CANDIDATE_INVALID', unresolved)
+  }
 
   const definitions = await client.query<StoredFrozenDefinition>(
     `SELECT definition_revision, definition_status, manifest, manifest_sha256
@@ -720,13 +749,15 @@ export async function runNirmanaElevationMonitor(): Promise<NirmanaMonitorObserv
       public_detail: MONITOR_PUBLIC_DETAIL[comparison.status],
       source_error_code: null,
     }
-  } catch {
+  } catch (error) {
+    const candidateError = error instanceof CandidateError ? error : null
+    const errorCode = candidateError?.code ?? SOURCE_UNAVAILABLE_CODE
     console.error('[nirmana-elevation] monitor source read failed', {
-      error_code: SOURCE_UNAVAILABLE_CODE,
+      error_code: errorCode,
     })
     observation = {
       status: 'source_unavailable',
-      affected_asset_ids: [],
+      affected_asset_ids: candidateError?.assetIds ?? [],
       current_definition_sha256: null,
       candidate_definition_sha256: null,
       registry_identity_sha256: null,
@@ -743,8 +774,8 @@ export async function runNirmanaElevationMonitor(): Promise<NirmanaMonitorObserv
       release_state: 'unavailable',
       release_observed_at: null,
       release_age_seconds: null,
-      public_detail: MONITOR_PUBLIC_DETAIL.source_unavailable,
-      source_error_code: SOURCE_UNAVAILABLE_CODE,
+      public_detail: candidateError?.message ?? MONITOR_PUBLIC_DETAIL.source_unavailable,
+      source_error_code: errorCode,
     }
   }
   const recorded = await insertMonitorObservation(observation)

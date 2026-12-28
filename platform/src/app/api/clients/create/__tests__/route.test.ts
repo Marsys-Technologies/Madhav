@@ -287,11 +287,10 @@ describe('POST /api/clients/create — happy path', () => {
 })
 
 describe('POST /api/clients/create — idempotency', () => {
-  // TODO(CI-AUDIT-2026-05-30): _idempotencyColumnExists is a module-level cache
-  // set to false by the global beforeEach. vitest doesn't reset module scope between
-  // tests without vi.resetModules() + dynamic reimport. Fix: either expose a reset
-  // hook from the route or restructure the test to use vi.isolateModules.
-  it.skip('returns same chart_id for repeated request with same X-Idempotency-Key', async () => {
+  it('returns same chart_id for repeated request with same X-Idempotency-Key', async () => {
+    // Isolate the schema probe from tests that emulate a database without this column.
+    vi.resetModules()
+    const { POST: postWithKey } = await import('../route')
     const uid = 'user-uid-idem'
     mockGetServerUser.mockResolvedValue({ uid })
 
@@ -305,13 +304,13 @@ describe('POST /api/clients/create — idempotency', () => {
         return Promise.resolve({ rows: [{ exists: true }] })
       }
       // Idempotency lookup — finds existing row
-      if (/SELECT chart_id.*idempotency_key/.test(sql)) {
-        return Promise.resolve({ rows: [{ chart_id: 'chart-idem-001', client_id: uid }] })
+      if (/SELECT id, client_id.*idempotency_key/.test(sql)) {
+        return Promise.resolve({ rows: [{ id: 'chart-idem-001', chart_id: null, client_id: uid }] })
       }
       return Promise.resolve({ rows: [] })
     })
 
-    const res = await POST(
+    const res = await postWithKey(
       makeReq(VALID_BODY, { 'X-Idempotency-Key': 'idempotency-key-abc123' }),
     )
     expect(res.status).toBe(200)
@@ -338,7 +337,7 @@ describe('POST /api/clients/create — natural-key dedupe', () => {
       }
       // Natural-key SELECT — returns an existing row
       if (/lower\(trim/.test(sql)) {
-        return Promise.resolve({ rows: [{ chart_id: existingChartId, client_id: uid }] })
+        return Promise.resolve({ rows: [{ id: existingChartId, chart_id: null, client_id: uid }] })
       }
       // Any INSERT — should NOT be reached
       if (/INSERT/.test(sql)) {
@@ -357,6 +356,7 @@ describe('POST /api/clients/create — natural-key dedupe', () => {
       dedupe_reason: string
       redirect_url: string
     }
+    expect(mockQuery).toHaveBeenCalledWith(expect.stringMatching(/SELECT id, client_id\s+FROM charts/), expect.any(Array))
     expect(body.chart_id).toBe(existingChartId)
     expect(body.idempotent).toBe(true)
     expect(body.dedupe_reason).toBe('natural_key_match')
@@ -377,7 +377,7 @@ describe('POST /api/clients/create — natural-key dedupe', () => {
       }
       // Natural-key SELECT — DB returns match (lower/trim normalises both sides)
       if (/lower\(trim/.test(sql)) {
-        return Promise.resolve({ rows: [{ chart_id: existingChartId, client_id: uid }] })
+        return Promise.resolve({ rows: [{ id: existingChartId, chart_id: null, client_id: uid }] })
       }
       return Promise.resolve({ rows: [] })
     })
@@ -443,7 +443,7 @@ describe('POST /api/clients/create — natural-key dedupe', () => {
       }
       // DB rounds both sides to 4dp; 20.29614 and 20.2961 both become 20.2961
       if (/lower\(trim/.test(sql)) {
-        return Promise.resolve({ rows: [{ chart_id: existingChartId, client_id: uid }] })
+        return Promise.resolve({ rows: [{ id: existingChartId, chart_id: null, client_id: uid }] })
       }
       return Promise.resolve({ rows: [] })
     })

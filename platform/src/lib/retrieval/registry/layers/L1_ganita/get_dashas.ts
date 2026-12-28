@@ -186,6 +186,15 @@ const COMPACT_FIELDS = [
   'lord_natal_shadbala_total', 'verification_pass_status', 'citation_ref',
 ] as const
 
+// One compact Mahadasha as of a date has a 1 KiB primary budget. Preserve
+// identity, provenance, citation, span and both re-derived conditions. Placement,
+// sandhi and the full receipt diagnostics remain available with fields=all.
+const MAHA_CARD_FIELDS = [
+  'dasha_row_id', 'ayanamsha_id', 'system_id', 'level_n', 'lord_graha', 'lord_sign',
+  'start_date', 'end_date', 'lord_natal_dignity_d1', 'lord_natal_shadbala_total',
+  'verification_pass_status', 'citation_ref',
+] as const
+
 const DEFAULT_PAGE_LIMIT = 200
 const MAX_PAGE_LIMIT = 1000
 const MAX_PAGE_OFFSET = 1_000_000
@@ -968,8 +977,11 @@ export const getDashasCapability: CapabilityDescriptor = {
       const fieldsInput = (args.fields as string | undefined)?.trim()
       let fieldsApplied: string
       let projectFields: readonly string[] | null
-      if (!fieldsInput || fieldsInput.toLowerCase() === 'compact') {
-        projectFields = COMPACT_FIELDS
+      const compact = !fieldsInput || fieldsInput.toLowerCase() === 'compact'
+      const mahaCard = compact && systemApplied === 'vimshottari' && levelApplied === 1
+        && !!containsDate && aya.id !== null && !moreAvailable && rows.length === 1
+      if (compact) {
+        projectFields = mahaCard ? MAHA_CARD_FIELDS : COMPACT_FIELDS
         fieldsApplied = 'compact'
       } else if (fieldsInput.toLowerCase() === 'all') {
         projectFields = null
@@ -1179,7 +1191,9 @@ export const getDashasCapability: CapabilityDescriptor = {
           // needs a real detector behind it) — it must never assert a successful re-derivation
           // happened when the served generation could not be resolved.
           natal_condition_provenance: natalConditionSource,
-          ...(natalConditionCause ? { natal_condition_cause: natalConditionCause } : {}),
+          // On a single compact card, the source names the refusal and judgment_flags
+          // discloses the affected assets. The detailed build list can exceed the entire budget.
+          ...(natalConditionCause && !mahaCard ? { natal_condition_cause: natalConditionCause } : {}),
           ...(narration ? { narration } : {}),
           ...(drill_pointers.length > 0 ? { drill_pointers } : {}),
           ...(temporalContext ? { temporal_context: temporalContext } : {}),

@@ -47,10 +47,11 @@ interface ChartMeta {
 interface Props {
   chartId: string
   initialChartMeta?: ChartMeta | null
+  canControlRun?: boolean
   variant?: 'cockpit' | 'preparation'
 }
 
-export function CockpitShell({ chartId, initialChartMeta, variant = 'cockpit' }: Props) {
+export function CockpitShell({ chartId, initialChartMeta, canControlRun = false, variant = 'cockpit' }: Props) {
   const preparation = variant === 'preparation'
   const [activeTab, setActiveTab] = useState<Tab>('data')
   const { chartName, birthDate, birthTime, birthPlace } = useChartContext(chartId, initialChartMeta)
@@ -219,7 +220,7 @@ export function CockpitShell({ chartId, initialChartMeta, variant = 'cockpit' }:
         <p className="j1-note" role="status">{preparationProgress ?? 'Live chart preparation'}</p>
       </div>
       <div className="preparation-actions">
-        {(activeRun || preparationAssets.length > 0) && <BuildActionButton
+        {(activeRun ? canControlRun : preparationAssets.length > 0) && <BuildActionButton
           chartId={chartId} scope="asset_set" scopeTarget={preparationAssets.map(a => a.asset_id).join(',')}
           stats={{ total: preparationAssets.length, dormant: preparationAssets.filter(a => a.state === 'dormant').length,
             stale: preparationAssets.filter(a => a.state === 'stale').length, active_run_id: activeRun?.id ?? null,

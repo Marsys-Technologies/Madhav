@@ -273,8 +273,10 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   // ── Natural-key dedupe (always-on; X-Idempotency-Key remains optional override) ──
-  const naturalKeyResult = await query<{ chart_id: string; client_id: string }>(
-    `SELECT chart_id, client_id
+  // Both retry paths must return the same primary key as a fresh insert.
+  // The legacy chart_id mirror can be null on newly created rows.
+  const naturalKeyResult = await query<{ id: string; client_id: string | null }>(
+    `SELECT id, client_id
        FROM charts
       WHERE owner_id = $1
         AND lower(trim(name)) = lower(trim($2))
@@ -289,9 +291,9 @@ export async function POST(request: Request): Promise<Response> {
   if (naturalKeyResult.rows[0]) {
     const row = naturalKeyResult.rows[0]
     return NextResponse.json({
-      chart_id: row.chart_id,
+      chart_id: row.id,
       client_id: row.client_id ?? null,
-      redirect_url: `/clients/${row.chart_id}/nirmana`,
+      redirect_url: `/clients/${row.id}/nirmana`,
       ayanamshas,
       idempotent: true,
       dedupe_reason: 'natural_key_match',
@@ -303,16 +305,16 @@ export async function POST(request: Request): Promise<Response> {
   const hasIdempotencyColumn = await idempotencyColumnExists()
 
   if (idempotencyKey && hasIdempotencyColumn) {
-    const existing = await query<{ chart_id: string; client_id: string }>(
-      'SELECT chart_id, client_id FROM charts WHERE owner_id=$1 AND idempotency_key=$2 LIMIT 1',
+    const existing = await query<{ id: string; client_id: string | null }>(
+      'SELECT id, client_id FROM charts WHERE owner_id=$1 AND idempotency_key=$2 LIMIT 1',
       [user.uid, idempotencyKey],
     )
     if (existing.rows[0]) {
       const row = existing.rows[0]
       return NextResponse.json({
-        chart_id: row.chart_id,
+        chart_id: row.id,
         client_id: row.client_id ?? null,
-        redirect_url: `/clients/${row.chart_id}/nirmana`,
+        redirect_url: `/clients/${row.id}/nirmana`,
         ayanamshas,
         idempotent: true,
       })
