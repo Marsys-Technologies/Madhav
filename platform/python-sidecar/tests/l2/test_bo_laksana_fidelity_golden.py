@@ -13,7 +13,6 @@ import json
 from pipeline.orchestrator.writers import bo_laksana
 from pipeline.orchestrator.writers.bo_laksana import (
     _build_headline_text,
-    _build_navamsha_cross_check_signals,
     _build_summary_text,
 )
 
@@ -47,7 +46,9 @@ def test_bo_laksana_d9_cross_check_headline_summary_citation_golden(monkeypatch)
                         lambda conn, chart_id, aya: {})
     monkeypatch.setattr(bo_laksana, "_build_nbry_d9_redemption_map",
                         lambda conn, chart_id, aya: {})
-    signals = _build_navamsha_cross_check_signals(
+    # Some suites load the writer by path. Call the same module instance
+    # whose database readers were patched above, regardless of import order.
+    signals = bo_laksana._build_navamsha_cross_check_signals(
         None, "c", "lahiri_chitrapaksha", "b", "2026-01-01T00:00:00+00:00",
         {}, {}, {},
     )
