@@ -237,15 +237,6 @@
       "reason": "live muhurta scorer keeps a native-specific signal-activation branch (chart_id == NATIVE_CHART_ID); removing it changes scores for that chart, so it needs the owner's decision (outside PR-S6)"
     },
     {
-      "file": "platform/python-sidecar/brahmagyan/phala/rectification.py",
-      "max_hits": 3,
-      "kinds": [
-        "BIRTHDATE",
-        "CHART_DEFAULT"
-      ],
-      "reason": "L4 phala.rectification writer/CLI (python -m ... seed/query/gate): the native's event table, birth dates and a CLI default chart; a writer, outside PR-S6"
-    },
-    {
       "file": "platform/python-sidecar/services/gochara_grammar/resonance_map.py",
       "max_hits": 1,
       "kinds": [

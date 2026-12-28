@@ -37,10 +37,10 @@ def _apply_discrimination_gate(flags: dict, win_margin) -> dict:
 
 # Legacy chart-scoped diagnostic loaders, never inputs to the writer.
 def _lord(value):
-    aliases = {"SUN": "Sun", "MON": "Moon", "MOO": "Moon", "MAR": "Mars",
-               "MER": "Mercury", "JUP": "Jupiter", "VEN": "Venus", "SAT": "Saturn",
-               "RAH_MEAN": "Rahu", "KET_MEAN": "Ketu"}
-    return aliases.get(str(value).upper(), str(value).capitalize())
+    from brahmagyan.graha_vocabulary import to_title
+    # Older three-letter rows used MOO alongside the registered MON.
+    code = str(value).upper()
+    return to_title("MOON" if code == "MOO" else code)
 
 
 def _dasha_lord_on_date(conn, chart_id: str, ev_date, level_n: int):

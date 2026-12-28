@@ -178,7 +178,8 @@ def _fetch_rectification(chart_id: str) -> tuple[dict[str, Any], dict[str, Any]]
         from contextlib import closing
         with closing(psycopg2.connect(_get_db_url())) as conn, conn.cursor() as cur:
             cur.execute("SELECT phala_get_rectification(%s::uuid)", [chart_id])
-            raw = cur.fetchone()[0]
+            row = cur.fetchone()
+            raw = row[0] if row else None
             if (isinstance(raw, dict) and str(raw.get("chart_id")) == str(chart_id)
                     and raw.get("status") in ("not_estimated", "unavailable")
                     and type(raw.get("candidate_count")) is int and raw["candidate_count"] >= 0):
@@ -187,7 +188,9 @@ def _fetch_rectification(chart_id: str) -> tuple[dict[str, Any], dict[str, Any]]
         logger.warning("PH-4-3 structural availability unavailable")
     return {"chart_id": chart_id, "status": "not_estimated" if count else "unavailable",
             "candidate_count": count, "load_bearing": False,
-            "best_candidate_time": None, "confidence": None}, prov
+            "best_candidate_time": None, "confidence": None,
+            "source_citation": ("FORENSIC v8.0 §5.1 + LEL v1.7 (PH-4-3 structural scan only, "
+                                "birth time unavailable)")}, prov
 
 
 def _fetch_auspicious_windows(
