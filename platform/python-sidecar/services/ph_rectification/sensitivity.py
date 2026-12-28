@@ -10,6 +10,8 @@ from pathlib import Path
 import sys
 from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
+from panchang_engine.swiss_state import serialized_swiss_state
+
 from .clock import LORDS, cast_grid, utc_day
 
 MINUTE = timedelta(minutes=1)
@@ -126,12 +128,14 @@ def _pins(path, zones):
             "clock": sha256(Path(__file__).with_name("clock.py").read_bytes()).hexdigest()}
 
 
+@serialized_swiss_state
 def _grid(times, lat, lon, path, mode, year, pins):
     """Recheck actual flags and non-sidereal positions for every supported sample."""
     import swisseph as swe
 
     bodies = [swe.MEAN_NODE, swe.VENUS, swe.SUN, swe.MOON, swe.MARS,
               swe.MEAN_NODE, swe.JUPITER, swe.SATURN, swe.MERCURY]
+    candidates = []
     i = 0
     while i < len(times):
         j = i + 1
@@ -140,6 +144,7 @@ def _grid(times, lat, lon, path, mode, year, pins):
         # An isolated label needs a second point for the frozen grid API.
         # The padding is never part of the modeled support.
         group = cast_grid(times[i], max(2, j-i), lat, lon, path, mode=mode, year=year)
+        swe.set_sid_mode(swe.SIDM_LAHIRI if mode == "lahiri" else swe.SIDM_KRISHNAMURTI)
         for c in group[:j-i]:
             jd = utc_day(c.time)
             # Independent eastern-horizon equation. Restrict to the supported
@@ -162,8 +167,9 @@ def _grid(times, lat, lon, path, mode, year, pins):
                 if abs(math.remainder(check - c.positions.lon(lord), 360)) > 1e-7:
                     raise ValueError("Longitude cross-check failed")
             pins["planet_flags_returned"] = flags
-            yield c
+            candidates.append(c)
         i = j
+    return candidates
 
 
 def _sample(c, window):

@@ -9,6 +9,8 @@ import re
 import sys
 from zoneinfo import ZoneInfoNotFoundError
 
+from panchang_engine.swiss_state import serialized_swiss_state
+
 from .clock import Candidate, LORDS, Positions, utc_day, vimshottari
 from .sensitivity import _pins, _sample, _zone, digest
 
@@ -42,6 +44,7 @@ def provenance(source):
             "invalid_source_digest")
 
 
+@serialized_swiss_state
 def configure(request, path):
     import swisseph as swe
     provenance(request["source"])
@@ -70,6 +73,7 @@ def convention(setting):
             and setting["year"] in (365.25, 365.25636), "unsupported_clock")
 
 
+@serialized_swiss_state
 def day(instant, scale):
     """UTC-proxy reproduces v1/v2. Swiss UT1 is the binding's model, not measured DUT1."""
     import swisseph as swe
@@ -129,6 +133,7 @@ def support(label, recording, zone, resolution):
             yield process, fold, times
 
 
+@serialized_swiss_state
 def cast(instant, request, setting, pins):
     """Same settings as the frozen clock, with explicit time scale and second."""
     import swisseph as swe
@@ -197,6 +202,7 @@ def summarize(samples, times):
     return features
 
 
+@serialized_swiss_state
 def report(request, path):
     """Screen civil second labels from JSON stdin. See CLOCKS.md for the input contract."""
     fields(request, ("source", "latitude", "longitude", "precision_km", "zone", "label",

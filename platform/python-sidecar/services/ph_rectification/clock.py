@@ -9,6 +9,8 @@ from datetime import datetime, timedelta
 from math import isfinite
 from pathlib import Path
 
+from panchang_engine.swiss_state import serialized_swiss_state
+
 LORDS = ("ketu", "venus", "sun", "moon", "mars", "rahu", "jupiter", "saturn", "mercury")
 YEARS = dict(zip(LORDS, (7, 20, 6, 10, 7, 18, 16, 19, 17)))
 RULERS = "mars venus mercury moon sun mercury venus mars jupiter saturn saturn jupiter".split()
@@ -113,6 +115,7 @@ class Candidate:
     periods: tuple[Periods, ...]
 
 
+@serialized_swiss_state
 def cast_grid(start: datetime, count: int, latitude: float, longitude: float,
               ephemeris: Path, *, mode="lahiri", year=365.25) -> tuple[Candidate, ...]:
     """Cast a masked UTC grid for one source. Never optimize over conventions."""
