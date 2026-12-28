@@ -46,6 +46,7 @@ export interface InformationNavItemDescriptor {
 
 export const NAV_ITEMS: readonly NavItemDescriptor[] = [
   { key: 'roster',      href: '/dashboard',   label: 'Jātakas',     roles: ['super_admin', 'guest'] },
+  { key: 'btr', href: '/btr', label: 'Birth Time Rectification', roles: ['super_admin', 'guest'] },
   { key: 'panchang',    href: '/panchang',    label: 'Panchang',    roles: ['super_admin', 'guest'] },
   { key: 'ai-console',  href: '/ai-console',  label: 'AI Console',  roles: ['guest'], feature: 'aiConsoleByok' },
   { key: 'usage', href: '/account/ai-cockpit/observatory', label: 'Usage & costs', roles: ['super_admin', 'guest'], feature: 'aiMetering' },

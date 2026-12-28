@@ -10,6 +10,7 @@ export const PAGE_NAMES = {
   recovery: ["Punarpraveśa", "Account Recovery"],
   reset: ["Punarpraveśa", "Reset Password"],
   charts: ["Jātakas", "Birth Charts"],
+  btr: ["BTR", "Birth Time Rectification"],
   new: ["Nava Jātaka", "New Chart"],
   overview: ["Jātaka Darśana", "Chart Overview"],
   details: ["Jātaka Vivaraṇa", "Chart Details"],

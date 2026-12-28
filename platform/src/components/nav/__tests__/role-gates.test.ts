@@ -10,10 +10,10 @@ describe('AI Console shared navigation descriptor', () => {
 
   it('produces the exact super-admin and guest order when enabled', () => {
     expect(visibleNavItems('super_admin', { aiConsoleByok: true }).map(item => item.label)).toEqual([
-      'Jātakas', 'Panchang', 'Operations',
+      'Jātakas', 'Birth Time Rectification', 'Panchang', 'Operations',
     ])
     expect(visibleNavItems('guest', { aiConsoleByok: true }).map(item => item.label)).toEqual([
-      'Jātakas', 'Panchang', 'AI Console',
+      'Jātakas', 'Birth Time Rectification', 'Panchang', 'AI Console',
     ])
   })
 
@@ -36,7 +36,7 @@ describe('AI Console shared navigation descriptor', () => {
       const flags = { aiConsoleByok, aiMetering }
       const actual = primaryLinks(role, '/dashboard', flags).map(item => item.href)
       expect(actual).toEqual([
-        '/dashboard', ...(aiMetering ? ['/account/ai-cockpit/observatory'] : []),
+        '/dashboard', '/btr', ...(aiMetering ? ['/account/ai-cockpit/observatory'] : []),
         ...(role === 'super_admin' ? ['/information/atlas'] : []),
         '/panchang',
         ...(role === 'super_admin' ? ['/admin'] : []),
@@ -49,7 +49,7 @@ describe('AI Console shared navigation descriptor', () => {
 
 describe('primary location selection', () => {
   it.each([
-    ['/', 'charts'], ['/dashboard', 'charts'], ['/clients/new', 'charts'],
+    ['/', 'charts'], ['/dashboard', 'charts'], ['/btr', 'btr'], ['/clients/new', 'charts'],
     ['/clients/chart/timeline', 'charts'], ['/clients/chart/panchang', 'charts'],
     ['/clients/chart/edit', 'charts'], ['/information/atlas', 'atlas'], ['/cockpit/atlas', 'atlas'],
     ['/panchang', 'generalPanchang'], ['/cockpit/command-center', 'operations'],

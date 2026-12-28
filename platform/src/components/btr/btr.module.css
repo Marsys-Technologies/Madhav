@@ -1,0 +1,61 @@
+
+.page {
+  padding-block: clamp(24px, 5vw, 64px);
+  color: var(--folio-ink);
+}
+.background {
+  min-height: 100%;
+  background: var(--folio-wash), var(--folio-canvas);
+}
+.page h1, .page h2 {
+  font-family: var(--folio-font-heading);
+  line-height: 1.1;
+}
+.page h1 { font-size: clamp(2.4rem, 5vw, 4rem); margin-block: 0 12px; }
+.page h2 { font-size: clamp(1.6rem, 3vw, 2.4rem); margin-block: 0 12px; }
+.page p { margin-block: 8px 14px; color: var(--folio-muted); }
+.page strong { color: var(--folio-ink); }
+.page header { max-width: 74ch; margin-block-end: 28px; }
+.grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(230px, 1fr); gap: 20px; align-items: start; }
+.panel {
+  min-width: 0;
+  padding: clamp(18px, 3vw, 32px);
+  background: var(--folio-panel-wash), var(--folio-panel);
+  border: 1px solid var(--folio-divider);
+  border-radius: 14px;
+}
+.field { display: grid; gap: 6px; margin-block: 14px; font-size: 1rem; }
+.field input, .field select, .page button {
+  min-height: 48px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--folio-boundary);
+  border-radius: 8px;
+  background-color: var(--folio-canvas);
+  color: var(--folio-ink);
+  color-scheme: dark;
+}
+.field input[type="range"] { padding: 0; accent-color: var(--folio-action); }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-block-start: 16px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.page button { cursor: pointer; }
+.page button:disabled { opacity: .7; cursor: wait; }
+.page button.primary { color: var(--folio-on-action); background: var(--folio-action); font-weight: 600; }
+.page :is(button, input, select, summary):focus-visible { outline: 3px solid var(--folio-focus); outline-offset: 3px; }
+.features { margin-block: 16px; }
+.features > div { border-top: 1px solid var(--folio-divider); padding-block: 12px; }
+.features dt { font-weight: 600; }
+.features dd { margin: 5px 0 0; }
+.features ul { padding-inline-start: 22px; }
+.page summary { min-height: 44px; padding-block: 10px; color: var(--folio-action); cursor: pointer; }
+.page [role="alert"] { color: var(--folio-attention); }
+.digest { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+@media (max-width: 800px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 530px) { .pair { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+@media print {
+  .background, .panel { background: white; color: black; }
+  .page :is(p, strong, summary, select) { color: black; }
+  .page button, .page input, .page aside { display: none; }
+  .grid { display: block; }
+}

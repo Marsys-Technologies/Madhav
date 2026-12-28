@@ -68,6 +68,9 @@ export function ChartOverviewView({
             >
               <PageTitle name="consultation" as="span" compact />
             </Link>
+            <Link href={`/btr?chart=${id}`} className="j1-btn j1-btn-secondary">
+              <PageTitle name="btr" as="span" compact />
+            </Link>
             <ChartActionsMenu
               chartId={id}
               chartName={chart.name}

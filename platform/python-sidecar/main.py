@@ -160,3 +160,7 @@ def health():
 # K7-4 authenticated, stateless forecaster-window comparator.
 from services.ka_tulana.ranker import router as tulana_router
 app.include_router(tulana_router, prefix="/api/compute", dependencies=[Depends(verify_api_key)])
+
+# BTR comparisons use the router’s mandatory service-key check.
+from routers import btr as btr_router
+app.include_router(btr_router.router, prefix="/api/compute")

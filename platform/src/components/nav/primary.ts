@@ -1,7 +1,7 @@
 import type { PageName } from '@/components/journey1/Titles'
 import { visibleInformationNavItems, visibleNavItems, type NavVisibility } from './role-gates'
 
-export type Destination = Extract<PageName, 'charts' | 'consumption' | 'atlas' | 'generalPanchang' |
+export type Destination = Extract<PageName, 'charts' | 'btr' | 'consumption' | 'atlas' | 'generalPanchang' |
   'systemCockpit' | 'operations' | 'aiConsole' | 'myObservatory' | 'account'>
 
 export interface PrimaryLink {
@@ -11,7 +11,7 @@ export interface PrimaryLink {
 }
 
 const order: [string, Destination][] = [
-  ['roster', 'charts'], ['usage', 'consumption'], ['atlas', 'atlas'],
+  ['roster', 'charts'], ['btr', 'btr'], ['usage', 'consumption'], ['atlas', 'atlas'],
   ['panchang', 'generalPanchang'], ['admin', 'operations'],
   ['ai-console', 'aiConsole'], ['account', 'account'],
 ]

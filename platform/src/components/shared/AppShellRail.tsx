@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Fragment, useState, type ReactNode } from 'react'
 import {
-  ChartLine, ChartColumn, Gauge, LayoutGrid, LogOut, Map, Moon, PanelLeftOpen, Pin,
+  Clock, ChartLine, ChartColumn, Gauge, LayoutGrid, LogOut, Map, Moon, PanelLeftOpen, Pin,
   PinOff, Shield, SlidersHorizontal, UserRound, X,
 } from 'lucide-react'
 import { AccountPreferencesProvider, useAccountPreferences } from '@/components/account/AccountPreferencesProvider'
@@ -16,7 +16,7 @@ import { primaryLinks, onDirectoryHome } from '@/components/nav/primary'
 import { MobileNavSheet, useMobileNavSheet } from './MobileNavSheet'
 
 const icons = {
-  charts: LayoutGrid, consumption: ChartLine, atlas: Map, generalPanchang: Moon,
+  charts: LayoutGrid, btr: Clock, consumption: ChartLine, atlas: Map, generalPanchang: Moon,
   systemCockpit: Gauge, operations: Shield, aiConsole: SlidersHorizontal,
   myObservatory: ChartColumn, account: UserRound,
 }
