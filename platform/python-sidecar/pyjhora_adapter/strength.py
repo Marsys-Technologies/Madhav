@@ -64,6 +64,53 @@ def _set_ayanamsha(ayanamsha_id: str) -> None:
     drik.set_ayanamsa_mode(mode)
 
 
+def _directional_virupas(value: float) -> float:
+    """BPHS 27 (PG266:C1–C2). Fold the angle at 180° before dividing by 3.
+
+    Upstream reports the absolute difference of two longitudes divided by
+    three. On opposite sides of zero it can select the arc longer than 180°.
+    Values already on the short arc (including a corrected upstream) pass through.
+    """
+    if not 0 <= value <= 120:
+        raise ValueError("invalid directional arc")
+    return round(min(value, 120.0 - value), 2)
+
+
+@serialized_swiss_state
+def _war_delta(jd, place, positional, direction, corrected):
+    """Propagate a directional change to both members of the existing war pair.
+
+    Preserve the upstream choice of participants, sign, and disc diameters.
+    Compare before and after on the same inputs so an unchanged pair has no delta.
+    """
+    if direction[2:] == corrected[2:]:
+        return {}
+    from jhora import const
+    from jhora.horoscope.chart import strength as _jhora_strength
+
+    longitudes = [sign * 30 + angle for _, (sign, angle) in
+                  drik.dhasavarga(jd, place, divisional_chart_factor=1)[:7]]
+    a, b = (longitudes.index(x) for x in sorted(utils.closest_elements(longitudes, longitudes)))
+    if min(a, b) < 2 or all(direction[i] == corrected[i] for i in (a, b)):
+        return {}
+    diameters = const.planets_disc_diameters
+    gap = abs(diameters[a] - diameters[b])
+    if not gap:
+        raise ValueError("indistinguishable war pair")
+    terms = (_jhora_strength._nathonnath_bala(jd, place), _jhora_strength._paksha_bala(jd, place),
+             _jhora_strength._tribhaga_bala(jd, place), _jhora_strength._hora_bala(jd, place))
+
+    def contribution(dig):
+        left, right = (positional[i] + dig[i] for i in (a, b))
+        for term in terms:
+            left += term[a]
+            right += term[b]
+        return round(abs(left - right) / gap, 2)
+
+    delta = round(contribution(corrected) - contribution(direction), 2)
+    return {a: delta, b: -delta}
+
+
 @serialized_swiss_state
 def compute_shadbala(
     jd_ut: float,
@@ -79,6 +126,7 @@ def compute_shadbala(
     returns [sthana, kaala, dig, cheshta, naisargika, drik, sum_virupas,
     rupas, strength_ratio] each as a 7-element list (Sun..Saturn order).
 
+    Corrects long-arc directional values and dependent war and total terms.
     Returns {graha_name: {sthana, dig, kala, cheshta, naisargika, drik,
                            total, total_virupas, strength_ratio}} — all
     sub-components and `total` in RUPA (virupas / 60); `total_virupas` kept
@@ -91,18 +139,29 @@ def compute_shadbala(
 
     stb, kb, dgb, cb, nb, dkb, sb_sum, sb_rupa, sb_strength = _jhora_strength.shad_bala(jd_ut, place)
 
+    from jhora import const
+
+    corrected = [_directional_virupas(value) for value in dgb]
+    delta = _war_delta(jd_ut, place, stb, dgb, corrected)
     result: dict[str, dict[str, float]] = {}
     for i, name in enumerate(CLASSICAL_PLANETS):
+        directional = corrected[i]
+        temporal = round(kb[i] + delta.get(i, 0.0), 2)
+        total, rupas, ratio = sb_sum[i], sb_rupa[i], sb_strength[i]
+        if directional != dgb[i] or temporal != kb[i]:
+            total = round(total - dgb[i] + directional - kb[i] + temporal, 2)
+            rupas = round(total / 60, 2)
+            ratio = round(rupas / const.shad_bala_factors[i], 2)
         result[name] = {
             "sthana": round(stb[i] / 60.0, 4),
-            "dig": round(dgb[i] / 60.0, 4),
-            "kala": round(kb[i] / 60.0, 4),
+            "dig": round(directional / 60.0, 4),
+            "kala": round(temporal / 60.0, 4),
             "cheshta": round(cb[i] / 60.0, 4),
             "naisargika": round(nb[i] / 60.0, 4),
             "drik": round(dkb[i] / 60.0, 4),
-            "total": round(sb_rupa[i], 4),
-            "total_virupas": round(sb_sum[i], 4),
-            "strength_ratio": round(sb_strength[i], 4),
+            "total": round(rupas, 4),
+            "total_virupas": round(total, 4),
+            "strength_ratio": round(ratio, 4),
         }
     return result
 

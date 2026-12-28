@@ -161,6 +161,7 @@ EXPECTED_OPERATION_OWNERS = {
     ("pyjhora_adapter/special_lagnas.py", "_varnada_lagna_bv_raman"),
     ("pyjhora_adapter/special_lagnas.py", "compute_special_lagnas"),
     ("pyjhora_adapter/strength.py", "_set_ayanamsha"),
+    ("pyjhora_adapter/strength.py", "_war_delta"),
     ("pyjhora_adapter/strength.py", "compute_ashtakavarga_shodhana"),
     ("pyjhora_adapter/strength.py", "compute_shadbala"),
     ("pyjhora_adapter/strength.py", "compute_uchcha_bala"),

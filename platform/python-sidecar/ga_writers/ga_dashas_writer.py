@@ -1325,6 +1325,10 @@ def _build_row(
     start_iso = _jd_to_iso_utc(start_jd) if start_jd is not None else _date_to_iso(start_d)
     end_iso = _jd_to_iso_utc(end_jd) if end_jd is not None else _date_to_iso(end_d)
     duration_days = float(_days_between(start_d, end_d))
+    if system_id == "vimshottari" and kp_sublevel is None and level_n <= 3 and start_d == end_d:
+        # Same-day window clips have no calendar-day difference. Keep
+        # their elapsed fraction without changing established day counts.
+        duration_days = (datetime.fromisoformat(end_iso) - datetime.fromisoformat(start_iso)).total_seconds() / 86400
 
     natal = _get_natal_context(lord)
     karaka_role = _get_karaka_role(chart_id, ayanamsha_id, lord)
@@ -1388,6 +1392,11 @@ def _build_row(
 
 
 # ── System 1: Vimshottari (4-level Sukshma) ──────────────────────────────────
+
+def _positive_vimshottari_span(start_jd: float, end_jd: float) -> bool:
+    """Keep positive MD/AD/PD clips at the precision stored in chart_dashas."""
+    return _jd_to_iso_utc(start_jd) < _jd_to_iso_utc(end_jd)
+
 
 def compute_vimshottari(
     moon_sid: float,
@@ -1477,7 +1486,7 @@ def compute_vimshottari(
             is_trunc_s = md_jd < min_jd
             is_trunc_e = md_end_jd > max_jd
 
-            if md_start_d >= md_end_d:
+            if not _positive_vimshottari_span(max(md_jd, min_jd), min(md_end_jd, max_jd)):
                 md_jd = md_end_jd
                 continue
 
@@ -1499,7 +1508,9 @@ def compute_vimshottari(
             for j in range(9):
                 ad_lord = VIMSHOTTARI_SEQUENCE[(ad_seq_start + j) % 9]
                 ad_years = (VIMSHOTTARI_YEARS[ad_lord] / VIMSHOTTARI_TOTAL_YEARS) * md_years
-                ad_end_jd = ad_jd + _years_to_days(ad_years)
+                # Pin the last child to its parent: accumulated fractions
+                # can otherwise round to the adjacent second at a tie.
+                ad_end_jd = md_end_jd if j == 8 else ad_jd + _years_to_days(ad_years)
 
                 if ad_end_jd <= min_jd or ad_jd >= max_jd:
                     ad_jd = ad_end_jd
@@ -1510,7 +1521,7 @@ def compute_vimshottari(
                 is_trunc_s2 = ad_jd < min_jd
                 is_trunc_e2 = ad_end_jd > max_jd
 
-                if ad_start_d >= ad_end_d:
+                if not _positive_vimshottari_span(max(ad_jd, min_jd), min(ad_end_jd, max_jd)):
                     ad_jd = ad_end_jd
                     continue
 
@@ -1532,7 +1543,7 @@ def compute_vimshottari(
                 for k in range(9):
                     pd_lord = VIMSHOTTARI_SEQUENCE[(pd_seq_start + k) % 9]
                     pd_years = (VIMSHOTTARI_YEARS[pd_lord] / VIMSHOTTARI_TOTAL_YEARS) * ad_years
-                    pd_end_jd = pd_jd + _years_to_days(pd_years)
+                    pd_end_jd = ad_end_jd if k == 8 else pd_jd + _years_to_days(pd_years)
 
                     if pd_end_jd <= min_jd or pd_jd >= max_jd:
                         pd_jd = pd_end_jd
@@ -1541,7 +1552,7 @@ def compute_vimshottari(
                     pd_start_d = _jd_to_date(max(pd_jd, min_jd))
                     pd_end_d = _jd_to_date(min(pd_end_jd, max_jd))
 
-                    if pd_start_d >= pd_end_d:
+                    if not _positive_vimshottari_span(max(pd_jd, min_jd), min(pd_end_jd, max_jd)):
                         pd_jd = pd_end_jd
                         continue
 
@@ -1551,6 +1562,7 @@ def compute_vimshottari(
                         chart_id, build_id, ayanamsha_id, "vimshottari",
                         3, pd_lord, pd_start_d, pd_end_d,
                         ad_row_id, ad_lord, UNVERIFIED_DEFAULT, ref, human,
+                        is_trunc_start=pd_jd < min_jd, is_trunc_end=pd_end_jd > max_jd,
                         start_jd=max(pd_jd, min_jd), end_jd=min(pd_end_jd, max_jd),
                     )
                     pd_row["dasha_row_id"] = pd_row_id
