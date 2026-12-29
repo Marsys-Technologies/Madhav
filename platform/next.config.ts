@@ -98,6 +98,14 @@ const nextConfig: NextConfig = {
           { key: 'Cache-Control', value: 'private, no-store' },
         ],
       },
+      {
+        source: '/btr/:path*',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Cache-Control', value: 'private, no-store' },
+        ],
+      },
       ...ROOT_FONT_FILES.map((filename) => ({
         source: `/brand/fonts/root/${filename}`,
         headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],

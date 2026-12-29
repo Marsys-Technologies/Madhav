@@ -69,6 +69,10 @@ PYJHORA_STATE_METHODS = {
 }
 
 EXPECTED_OPERATION_OWNERS = {
+    ("services/ph_rectification/clock.py", "cast_grid"),
+    ("services/ph_rectification/precision.py", "configure"),
+    ("services/ph_rectification/precision.py", "cast"),
+    ("services/ph_rectification/sensitivity.py", "_grid"),
     ("brahma/l1/ganita/divisionals_writer.py", "compute_vargas_for_native"),
     ("brahmagyan/ganita/engine.py", "compute_positions"),
     ("brahmagyan/ganita/l1_engine_check.py", "run_engine_smoke"),
