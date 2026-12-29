@@ -81,6 +81,12 @@ def test_positive_first_day_clip_preserves_period_and_verification(level):
     rows = sut.compute_vimshottari(0, birth, _AYANAMSHA, chart_id, _BUILD_ID)
     tree = _real_compute_independent_tree(0, birth)
     by_id = {r["dasha_row_id"]: r for r in rows}
+    assert len(by_id) == len(rows)
+    # The persisted natural key uses the instant, including for rows whose
+    # start dates coincide (migration 414).
+    keys = {(r["chart_id"], r["ayanamsha_id"], r["system_id"], r["level_n"],
+             r["start_iso"], r["build_id"], r["kp_sublevel"] or "") for r in rows}
+    assert len(keys) == len(rows)
     for n in (1, 2, 3):
         periods = [r for r in rows if r["level_n"] == n]
         assert periods[0]["start_iso"] == "1950-01-01T00:00:00+00:00"
@@ -104,7 +110,8 @@ def test_positive_first_day_clip_preserves_period_and_verification(level):
     assert first["is_truncated_at_window_start"] and not first["is_truncated_at_window_end"]
     assert first["verification_pass_status"] == UNVERIFIED_DEFAULT
     persisted = dict(zip(sut._COPY_COLUMNS, sut._copy_row_values(first)))
-    assert persisted["duration_days"] > 0
+    assert 0 < persisted["duration_days"] < 1
+    assert persisted["start_date"] == persisted["end_date"] == sut.WINDOW_START
     assert persisted["start_iso"] < persisted["end_iso"]
     independent = next(r for r in tree.rows if r.level_n == level)
     expected = derive_extended_columns(independent, None)
@@ -114,18 +121,49 @@ def test_positive_first_day_clip_preserves_period_and_verification(level):
     assert all(r["verification_pass_status"] == TWO_PASS_VERIFIED for r in rows)
 
 
-@pytest.mark.parametrize("seconds", [0, 0.1])
-def test_window_edge_does_not_emit_zero_length_periods(seconds):
-    # A Ketu MD ends exactly at the window edge, or rounds to it at the
-    # writer's one-second precision. Venus must be first in both cases.
+@pytest.mark.parametrize(("seconds", "first_lord"), [
+    (0, "Venus"), (0.1, "Venus"), (0.49, "Venus"),
+    (0.5, None), (0.51, "Ketu"), (0.6, "Ketu"), (86399.6, "Ketu"),
+])
+def test_window_start_rounding_matches_independent_verifier(seconds, first_lord):
+    # A 0.5s offset is only approximate in Julian-day doubles. Both
+    # calculators must agree on the represented instant.
     birth = swe.julday(1950, 1, 1, 0) - 7 * 365.25 + seconds / 86400
     chart_id = "synthetic-ketu"
     sut.set_karaka_roles(chart_id, _AYANAMSHA, _KARAKA_ROLES_FIXTURE)
     rows = sut.compute_vimshottari(0, birth, _AYANAMSHA, chart_id, _BUILD_ID)
     tree = _real_compute_independent_tree(0, birth)
-    assert rows[0]["lord_graha"] == tree.rows[0].lord == "Venus"
+
+    assert rows[0]["lord_graha"] == tree.rows[0].lord
+    if first_lord:
+        assert rows[0]["lord_graha"] == first_lord
+    if seconds == 0.6:
+        assert rows[0]["duration_days"] == pytest.approx(1 / 86400)
+    if seconds == 86399.6:
+        # Legacy civil dates floor the JD. Precise timestamps round to seconds.
+        assert rows[0]["end_date"] == sut.WINDOW_START
+        assert rows[0]["end_iso"] == "1950-01-02T00:00:00+00:00"
     assert all(r["start_iso"] < r["end_iso"] for r in rows)
     assert all(r.start_dt < r.end_dt for r in tree.rows)
+    assert sut._apply_vimshottari_independent_verification(rows, 0, birth) == len(rows)
+    assert all(r["verification_pass_status"] == TWO_PASS_VERIFIED for r in rows)
+
+
+@pytest.mark.parametrize("offset", [-0.51, -0.49, 0.49, 0.51])
+def test_window_end_pratyantardasha_clip_stamps_current_policy(offset):
+    moon = 2.0
+    # Start late in the first Ketu period, then test the first PD in the
+    # next Ketu cycle. Its boundary is just to either side of the horizon.
+    span = (120 + 7 * (7 / 120) ** 2 - 7 * moon / (40 / 3)) * 365.25
+    birth = swe.julday(2100, 12, 31, 0) - span + offset / 86400
+    chart_id = "synthetic-ketu-end"
+    sut.set_karaka_roles(chart_id, _AYANAMSHA, _KARAKA_ROLES_FIXTURE)
+    rows = sut.compute_vimshottari(moon, birth, _AYANAMSHA, chart_id, _BUILD_ID)
+    final = next(r for r in reversed(rows) if r["level_n"] == 3)
+    assert final["end_iso"] == "2100-12-31T00:00:00+00:00"
+    assert final["is_truncated_at_window_end"] == (offset < -0.5 or offset > 0)
+    assert sut._apply_vimshottari_independent_verification(rows, moon, birth) == len(rows)
+    assert all(r["verification_pass_status"] == TWO_PASS_VERIFIED for r in rows)
 
 
 # ─────────────────────────────────────────────────────────────────────────

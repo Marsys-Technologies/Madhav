@@ -59,8 +59,9 @@ def _load(rows):
 
 # ── divergence loader: rows 2-4 (subject / domain / value_text) ───────────────
 
-def test_divergence_ranking_evidence():
-    (row,) = _load([_vrow()])
+@pytest.mark.parametrize("row_input", [_vrow(), _vrow(value_text=None)])
+def test_divergence_ranking_evidence(row_input):
+    (row,) = _load([row_input])
     assert json.loads(row["epistemic_jsonb"])["ranking_inputs"] == {
         "status": "separate_formula", "basis": "varga_ratification_divergence",
     }
