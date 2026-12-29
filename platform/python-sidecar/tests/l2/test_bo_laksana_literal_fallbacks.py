@@ -59,7 +59,16 @@ def _load(rows):
 
 # ── divergence loader: rows 2-4 (subject / domain / value_text) ───────────────
 
-def test_complete_divergence_row_is_byte_identical_to_the_pre_fix_output():
+@pytest.mark.parametrize("row_input", [_vrow(), _vrow(value_text=None)])
+def test_divergence_ranking_evidence(row_input):
+    (row,) = _load([row_input])
+    assert json.loads(row["epistemic_jsonb"])["ranking_inputs"] == {
+        "status": "separate_formula", "basis": "varga_ratification_divergence",
+    }
+    assert row["computed_salience"] == 1.2
+
+
+def test_complete_divergence_narration_is_byte_identical_to_the_pre_fix_output():
     (s,) = _load([_vrow()])
     assert s["signal_type_id"] == "varga_ratification_divergence:JUPITER:wealth"
     assert s["signal_headline_text"] == "JUPITER: D1 exalted vs D9 debilitated — wealth ratification fails in D9"

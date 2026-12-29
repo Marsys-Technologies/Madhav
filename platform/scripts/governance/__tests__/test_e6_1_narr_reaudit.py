@@ -108,7 +108,7 @@ KEPT = {
     "bo_laksana": dict(table=MSR, cols=MSR_COLS, writer=_WR + "bo_laksana.py", emitter=_WR + "bo_laksana.py", cites=MSR_SERVED + [
         (_WR + "bo_laksana.py", 797, 'return " | ".join(parts)'), (_WR + "bo_laksana.py", 831, 'return f"{lead}: {body}'),
         (_WR + "bo_laksana.py", 832, 'return f"{body} [{source_l1_asset}]"'),
-        (_WR + "bo_laksana.py", 1464, '"signal_summary_text": " | ".join(summary_parts)'), (_WR + "bo_laksana.py", 1467, '"signal_headline_text": value_text or f"'),
+        (_WR + "bo_laksana.py", 1464, '"signal_summary_text": " | ".join(summary_parts)'), (_WR + "bo_laksana.py", 1466, '"signal_headline_text": value_text or f"'),
         (_WR + "bo_laksana.py", 2610, "signal_summary_text = _build_summary_text("), (_WR + "bo_laksana.py", 2621, "signal_headline_text = _build_headline_text("),
         (_WR + "bo_laksana.py", 2675, '"signal_summary_text":'), (_WR + "bo_laksana.py", 2676, '"signal_headline_text":'),
         (_WR + "bo_laksana.py", 3119, "headline = ("), (_WR + "bo_laksana.py", 3123, "summary = ("),

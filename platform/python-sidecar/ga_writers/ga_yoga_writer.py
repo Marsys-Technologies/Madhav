@@ -731,7 +731,7 @@ def _evaluate_yoga(yoga: dict, state: ChartState) -> dict | None:
                 moon_house = _house_of_planet("moon", state)
                 if moon_house:
                     h2 = ((moon_house - 1 + 1) % 12) + 1
-                    ps = [p for p in state.planets_in_house(h2) if p not in ("sun", "moon")]
+                    ps = [p for p in state.planets_in_house(h2) if p not in ("sun", "moon", "lagna")]
                     if ps:
                         fired = True
                         constituent_planets = ["moon"] + ps
@@ -743,7 +743,7 @@ def _evaluate_yoga(yoga: dict, state: ChartState) -> dict | None:
                 moon_house = _house_of_planet("moon", state)
                 if moon_house:
                     h12 = ((moon_house - 1 - 1) % 12) + 1
-                    ps = [p for p in state.planets_in_house(h12) if p not in ("sun", "moon")]
+                    ps = [p for p in state.planets_in_house(h12) if p not in ("sun", "moon", "lagna")]
                     if ps:
                         fired = True
                         constituent_planets = ["moon"] + ps
@@ -756,8 +756,8 @@ def _evaluate_yoga(yoga: dict, state: ChartState) -> dict | None:
                 if moon_house:
                     h2 = ((moon_house - 1 + 1) % 12) + 1
                     h12 = ((moon_house - 1 - 1) % 12) + 1
-                    ps2 = [p for p in state.planets_in_house(h2) if p not in ("sun", "moon")]
-                    ps12 = [p for p in state.planets_in_house(h12) if p not in ("sun", "moon")]
+                    ps2 = [p for p in state.planets_in_house(h2) if p not in ("sun", "moon", "lagna")]
+                    ps12 = [p for p in state.planets_in_house(h12) if p not in ("sun", "moon", "lagna")]
                     if ps2 and ps12:
                         fired = True
                         constituent_planets = ["moon"] + ps2 + ps12

@@ -139,15 +139,8 @@ H2 — COLUMN COVERAGE (fixed). Only 3 of `chart_dashas`' 42 columns
   fix: roles are chart-specific L1 facts, so a fixed table could only mirror the
   writer's own constant — see NOT_INDEPENDENTLY_CHECKABLE_COLUMNS.) `ChartVerificationResult.column_coverage_report()` reports
   the honest "N of 42" breakdown rather than letting a caller assume
-  full-row verification from a lord+boundaries-only check. One confirmed
-  engine quirk found while doing this and deliberately REPLICATED (not
-  corrected), same discipline as H3 below: `is_truncated_at_window_start/end`
-  is only ever wired at level_n 1-2 in `compute_vimshottari` — the level_n
-  3 (PD) and 4 (Sukshma) `_build_row()` calls never pass `is_trunc_start`/
-  `is_trunc_end`, so those columns silently default to False for every
-  PD/Sukshma row regardless of true clipping state. `derive_extended_columns`
-  replicates this exactly (expects False at levels 3-4) rather than flagging
-  a false divergence.
+  full-row verification from a lord+boundaries-only check. Only level 4 retains the legacy default False
+  truncation flags. Levels 1–3 report their actual window clipping.
 
 H3 — SILENT QUIRK ABSORPTION (fixed). The verifier already replicated the
   engine's collapsed-civil-date row-drop (see `_collapses_to_same_civil_date`
@@ -586,33 +579,10 @@ def _civil_date(jd: float) -> date:
 
 def _collapses_to_same_civil_date(start_jd: float, end_jd: float,
                                    window_start_jd: float, window_end_jd: float) -> bool:
-    """Replicates a confirmed, non-obvious engine behavior found by reading
-    `ga_dashas_writer.compute_vimshottari` (and every sibling `compute_*`
-    system in that file — the pattern recurs at all 4 levels, e.g. lines
-    1042/1075/1106/1136): after clipping a period's boundaries to the
-    calculation window, the engine compares the CLIPPED boundaries at
-    DATE (day) granularity — `_jd_to_date(max(jd, min_jd))` vs
-    `_jd_to_date(min(end_jd, max_jd))` — and DROPS the row entirely
-    (`if start_d >= end_d: continue`) whenever the clipped span collapses
-    onto the same calendar date, or inverts. Critically, this `continue`
-    skips the ENTIRE remainder of that loop iteration, which for MD/AD/PD
-    includes the recursive descent into the next level down — so a
-    collapsed period's children are never computed or emitted either, not
-    just its own row.
+    """Level 4 alone retains the civil-date exclusion for Sukshma rows.
 
-    This is a genuine, confirmed engine trait (not a JD-arithmetic or
-    lord-sequence defect): the shortest possible level-4 (Sukshma) period is
-    ~6.6 hours (see `_TOLERANCE_JUSTIFICATION`), well under 24 hours, so a
-    material fraction of Sukshma periods that do not happen to straddle a
-    UTC midnight are silently un-persisted. Without replicating this here,
-    this module would flag every such gap as a false "divergent_flagged"
-    disagreement (a phantom missing-row cascade), rather than correctly
-    recognizing it as the SAME row-existence policy the engine itself
-    applies. First discovered empirically (row-count mismatch at level 4
-    against the canonical chart), then confirmed by reading the source —
-    per the task brief's "stop and report rather than guess" instruction,
-    this was verified against the actual `if ..._d >= ..._d: continue`
-    code before being encoded here, not assumed.
+    Short Sukshma periods can lie wholly within one UTC day. Count every
+    such exclusion separately, never as a successful comparison.
     """
     clipped_start_jd = max(start_jd, window_start_jd)
     clipped_end_jd = min(end_jd, window_end_jd)
@@ -641,18 +611,9 @@ def _mk_row(level_n: int, lord: str, start_jd: float, end_jd: float,
 class IndependentTreeResult:
     """H3 FIX: return value of `compute_independent_vimshottari_tree()`.
 
-    `rows` is the same populated-levels-1-4 list this function always
-    returned. `excluded_by_level` is NEW: a per-level count of periods that
-    were dropped by `_collapses_to_same_civil_date()` — the confirmed,
-    deliberately-replicated engine quirk where a window-clipped period whose
-    span collapses onto a single calendar date is silently un-persisted by
-    BOTH the real engine and this independent tree builder. Before this fix
-    that count existed nowhere: a caller comparing `rows` against the DB
-    saw only "100% agreement" with no visibility into the real, nonzero
-    population that was never in the comparison population at all. See
-    `LevelSummary.excluded_known_quirk` / `ChartVerificationResult` for how
-    this is surfaced as the third leg of the verified/divergent/excluded
-    tri-state.
+    `excluded_by_level` tracks MD/AD/PD clips with no positive span
+    at stored second precision and Sukshma civil-date exclusions. Neither
+    contributes to the verified or divergent counts.
     """
     rows: list[IndependentDashaRow]
     excluded_by_level: dict[int, int]
@@ -712,15 +673,14 @@ def compute_independent_vimshottari_tree(
         if md_jd >= window_end_jd:
             break
 
-        if _collapses_to_same_civil_date(md_jd, md_end_jd, window_start_jd, window_end_jd):
-            # Matches engine's `if md_start_d >= md_end_d: continue` — row
-            # dropped, AD/PD/Sukshma children never computed for this MD.
+        period = _mk_row(1, md_lord, md_jd, md_end_jd, window_start_jd, window_end_jd, ())
+        if period.end_dt <= period.start_dt:
             excluded_by_level[1] += 1
             md_jd = md_end_jd
             lord_idx += 1
             continue
 
-        rows.append(_mk_row(1, md_lord, md_jd, md_end_jd, window_start_jd, window_end_jd, ()))
+        rows.append(period)
 
         ad_start_idx = CLASSICAL_9_LORDS.index(md_lord)
         ad_jd = md_jd
@@ -728,17 +688,19 @@ def compute_independent_vimshottari_tree(
             ad_lord = CLASSICAL_9_LORDS[(ad_start_idx + j) % 9]
             ad_years = LORD_YEARS[ad_lord] / TOTAL_CYCLE_YEARS * md_years
             ad_days = ad_years * DAYS_PER_YEAR
-            ad_end_jd = ad_jd + ad_days
+            # The complete sequence partitions the parent exactly.
+            ad_end_jd = md_end_jd if j == len(CLASSICAL_9_LORDS) - 1 else ad_jd + ad_days
 
             if ad_end_jd <= window_start_jd or ad_jd >= window_end_jd:
                 ad_jd = ad_end_jd
                 continue
-            if _collapses_to_same_civil_date(ad_jd, ad_end_jd, window_start_jd, window_end_jd):
+            period = _mk_row(2, ad_lord, ad_jd, ad_end_jd, window_start_jd, window_end_jd, (md_lord,))
+            if period.end_dt <= period.start_dt:
                 excluded_by_level[2] += 1
                 ad_jd = ad_end_jd
                 continue
 
-            rows.append(_mk_row(2, ad_lord, ad_jd, ad_end_jd, window_start_jd, window_end_jd, (md_lord,)))
+            rows.append(period)
 
             pd_start_idx = CLASSICAL_9_LORDS.index(ad_lord)
             pd_jd = ad_jd
@@ -746,17 +708,18 @@ def compute_independent_vimshottari_tree(
                 pd_lord = CLASSICAL_9_LORDS[(pd_start_idx + k) % 9]
                 pd_years = LORD_YEARS[pd_lord] / TOTAL_CYCLE_YEARS * ad_years
                 pd_days = pd_years * DAYS_PER_YEAR
-                pd_end_jd = pd_jd + pd_days
+                pd_end_jd = ad_end_jd if k == len(CLASSICAL_9_LORDS) - 1 else pd_jd + pd_days
 
                 if pd_end_jd <= window_start_jd or pd_jd >= window_end_jd:
                     pd_jd = pd_end_jd
                     continue
-                if _collapses_to_same_civil_date(pd_jd, pd_end_jd, window_start_jd, window_end_jd):
+                period = _mk_row(3, pd_lord, pd_jd, pd_end_jd, window_start_jd, window_end_jd, (md_lord, ad_lord))
+                if period.end_dt <= period.start_dt:
                     excluded_by_level[3] += 1
                     pd_jd = pd_end_jd
                     continue
 
-                rows.append(_mk_row(3, pd_lord, pd_jd, pd_end_jd, window_start_jd, window_end_jd, (md_lord, ad_lord)))
+                rows.append(period)
 
                 sk_start_idx = CLASSICAL_9_LORDS.index(pd_lord)
                 sk_jd = pd_jd
@@ -828,28 +791,18 @@ def derive_extended_columns(
     start_date = _civil_date(clipped_start_jd)
     end_date = _civil_date(clipped_end_jd)
 
-    # duration_days: engine's `_days_between(d1, d2) = (d2 - d1).days` — a
-    # plain calendar-date difference of start_date/end_date (NOT a
-    # fractional JD span), confirmed by reading `_build_row`'s
-    # `duration_days = float(_days_between(start_d, end_d))` call.
+    # Date counts are unchanged except for same-day MD/AD/PD clips.
     duration_days = float((end_date - start_date).days)
+    if row.level_n <= 3 and start_date == end_date:
+        duration_days = (row.end_dt - row.start_dt).total_seconds() / 86400
 
     # sandhi_flag: engine's `_build_row` sets `sandhi_flag = duration_days < 20`
     # verbatim (V-11 fix comment in ga_dashas_writer.py) — a simple,
     # confirmed threshold on the value just derived above.
     sandhi_flag = duration_days < 20
 
-    # is_truncated_at_window_start/end: CONFIRMED ENGINE QUIRK (found while
-    # doing this H2 expansion, read from `compute_vimshottari`'s _build_row
-    # call sites) — is_trunc_start/is_trunc_end are only ever PASSED at
-    # level_n 1 (MD) and level_n 2 (AD). The level_n 3 (PD) and level_n 4
-    # (Sukshma) `_build_row()` calls omit both kwargs entirely, so those
-    # columns silently default to False for EVERY PD/Sukshma row regardless
-    # of whether the period was actually window-clipped. Replicated here
-    # (not "corrected") — same discipline as `_collapses_to_same_civil_date`
-    # and `_derive_planet_relationship`'s Moon-enemy quirk: an honest second
-    # pass compares against what the engine ACTUALLY persists.
-    if row.level_n in (1, 2):
+    # Only Sukshma retains its legacy default False flags.
+    if row.level_n in (1, 2, 3):
         is_trunc_start = row.is_trunc_start
         is_trunc_end = row.is_trunc_end
     else:
@@ -1156,8 +1109,8 @@ class LevelSummary:
     # included in divergent_flagged/total_divergent above — that inclusion
     # is the H1 fix itself, not something layered on top of it.
     count_mismatch_divergences: int = 0
-    # H3: periods excluded from BOTH sides by the confirmed, deliberately-
-    # replicated collapsed-civil-date engine quirk. A THIRD bucket — never
+    # H3: periods excluded from both sides at second precision (MD/AD/PD)
+    # or civil-date precision (Sukshma). A THIRD bucket — never
     # added to two_pass_verified or divergent_flagged, because these periods
     # were never in the comparison population at all (see
     # `IndependentTreeResult`'s docstring).

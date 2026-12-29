@@ -12611,7 +12611,7 @@
    "evidence": {
     "kind": "registry kind data (seed default, T0 data); writer-backed own table(s) bodha_msr_signals; census Idem.pattern PASS: DELETE FROM the asset's own table(s) (delete-then-insert): b",
     "carriage": "served_surface true: read_evidence platform/src/lib/retrieval/registry/layers/L2_bodha/query_signals.ts:582 reads `bodha_msr_signals` (`FROM bodha_msr_signals m`). Dens.served=PASS. Shared table bodha_msr_signals: served by query_signals.ts with the signal_type_class facet (:448-450 `m.signal_type_class = $n`, applied in the WHERE before the salience cap), so its 15 signal_type_class values (yoga, dosha, sade_sati, panchanga, ...) rows are reachable; the asset's count_sql selects exactly that class filter.",
-    "prose_fields": "platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3266 INSERTs into bodha_msr_signals binding the two columns (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3306), executed by _batch_insert (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3463, platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3807). Three emit sites carry both columns. (1) The fact path: _build_signal_row assigns signal_summary_text = _build_summary_text(...) (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:2610) whose body joins category/key/value_text/value_num and every config key (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:797), and signal_headline_text = _build_headline_text(...) (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:2621) whose returns f-string subject/house/varga/key = value (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:831, platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:832); dict at platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:2675, platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:2676. (2) The D9 cross-check: headline and summary f-strings state D1/D9 dignity, classification and valence (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3119, platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3123; dict platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3150, platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3151). (3) The varga-ratification divergence signals: summary joined from f-string clauses, the value_text clause omitted when L1 has none (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:1464) and headline `value_text or f\"{subj}: divergent varga ratification in {dom}\"` (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:1467; verbatim-first, composed fallback). Most rows are a key=value restatement of the L1 fact rather than graded prose; the grading (valence, classification) sits in the D9 cross-check. AST-checked (every dict site resolves to composed text). Served: platform/src/lib/retrieval/registry/layers/L2_bodha/query_signals.ts:165 selects signal_summary_text and signal_headline_text in the default projection (DEFAULT_SERVE_COLUMNS; also in MSR_SIGNAL_COLUMNS) via FROM bodha_msr_signals m (platform/src/lib/retrieval/registry/layers/L2_bodha/query_signals.ts:582). Shared table: bodha_msr_signals is written by six bo_* writers (bo_laksana_rerank only UPDATEs), so a per-asset Narr check must filter by producing asset: producer_asset_id='bo_laksana' (migration 1036_data_plane_l2_producer_generations.sql (line 299), NOT NULL, CHECK-listed, trigger-maintained) - a column the served query neither selects nor filters, i.e. dark in the default projection and absent from MSR_SIGNAL_COLUMNS; the served equivalent is the signal_type_class facet (platform/src/lib/retrieval/registry/layers/L2_bodha/query_signals.ts:510; platform/src/lib/retrieval/registry/layers/L2_bodha/query_signals.ts:164 in the default projection) = 'yoga', 'dosha', 'sade_sati', 'panchanga', 'karaka_alignment', 'tradition_specific', 'parivartana', 'configuration', 'varga_pattern', 'annual', 'medical', 'vastu', 'composite_state', 'varga_ratification_divergence', 'bhavat_bhavam_amplifier'. Computed placeholders: body, loc (the fact value, house and varga restated; value_num/value_text formatted), classification, d1_text, d9_text, valence, value_num, value_text; identifier-only: graha, subj, dom, source_l1_asset, str(fact_subject).upper(). MIXED column caveat: the divergence headline (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:1467) is verbatim-first (`value_text or f\"...\"`, its fallback interpolates only identifiers), so it states no computed value of its own; row discriminator signal_type_class='varga_ratification_divergence'. Also: bhavat_bhavam_amplifier.to_msr_row composes class-'bhavat_bhavam_amplifier' text but has no caller, so no such row exists to check. | citation_human (SS ruling 2026-10-01: a composed string that states or grades a computed value is narration, counts included): citation_human states the D1 and D9 readings and their cross-check classification (bo_laksana.py), and the derived bhava numbers of the bhavat-bhavam amplifier. Composed at platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3245, platform/python-sidecar/bodha_writers/bhavat_bhavam_amplifier.py:392. AST census of the writer's citation_human sites (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py, platform/python-sidecar/bodha_writers/bhavat_bhavam_amplifier.py): 5 composed, 0 constant, 0 forwarded, 2 other. Column bound at platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3265 (INSERT INTO bodha_msr_signals); served by platform/src/lib/retrieval/registry/layers/L2_bodha/query_signals.ts:143."
+    "prose_fields": "platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3266 INSERTs into bodha_msr_signals binding the two columns (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3306), executed by _batch_insert (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3463, platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3807). Three emit sites carry both columns. (1) The fact path: _build_signal_row assigns signal_summary_text = _build_summary_text(...) (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:2610) whose body joins category/key/value_text/value_num and every config key (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:797), and signal_headline_text = _build_headline_text(...) (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:2621) whose returns f-string subject/house/varga/key = value (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:831, platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:832); dict at platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:2675, platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:2676. (2) The D9 cross-check: headline and summary f-strings state D1/D9 dignity, classification and valence (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3119, platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3123; dict platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3150, platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3151). (3) The varga-ratification divergence signals: summary joined from f-string clauses, the value_text clause omitted when L1 has none (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:1464) and headline `value_text or f\"{subj}: divergent varga ratification in {dom}\"` (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:1466; verbatim-first, composed fallback). Most rows are a key=value restatement of the L1 fact rather than graded prose; the grading (valence, classification) sits in the D9 cross-check. AST-checked (every dict site resolves to composed text). Served: platform/src/lib/retrieval/registry/layers/L2_bodha/query_signals.ts:165 selects signal_summary_text and signal_headline_text in the default projection (DEFAULT_SERVE_COLUMNS; also in MSR_SIGNAL_COLUMNS) via FROM bodha_msr_signals m (platform/src/lib/retrieval/registry/layers/L2_bodha/query_signals.ts:582). Shared table: bodha_msr_signals is written by six bo_* writers (bo_laksana_rerank only UPDATEs), so a per-asset Narr check must filter by producing asset: producer_asset_id='bo_laksana' (migration 1036_data_plane_l2_producer_generations.sql (line 299), NOT NULL, CHECK-listed, trigger-maintained) - a column the served query neither selects nor filters, i.e. dark in the default projection and absent from MSR_SIGNAL_COLUMNS; the served equivalent is the signal_type_class facet (platform/src/lib/retrieval/registry/layers/L2_bodha/query_signals.ts:510; platform/src/lib/retrieval/registry/layers/L2_bodha/query_signals.ts:164 in the default projection) = 'yoga', 'dosha', 'sade_sati', 'panchanga', 'karaka_alignment', 'tradition_specific', 'parivartana', 'configuration', 'varga_pattern', 'annual', 'medical', 'vastu', 'composite_state', 'varga_ratification_divergence', 'bhavat_bhavam_amplifier'. Computed placeholders: body, loc (the fact value, house and varga restated; value_num/value_text formatted), classification, d1_text, d9_text, valence, value_num, value_text; identifier-only: graha, subj, dom, source_l1_asset, str(fact_subject).upper(). MIXED column caveat: the divergence headline (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:1466) is verbatim-first (`value_text or f\"...\"`, its fallback interpolates only identifiers), so it states no computed value of its own; row discriminator signal_type_class='varga_ratification_divergence'. Also: bhavat_bhavam_amplifier.to_msr_row composes class-'bhavat_bhavam_amplifier' text but has no caller, so no such row exists to check. | citation_human (SS ruling 2026-10-01: a composed string that states or grades a computed value is narration, counts included): citation_human states the D1 and D9 readings and their cross-check classification (bo_laksana.py), and the derived bhava numbers of the bhavat-bhavam amplifier. Composed at platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3245, platform/python-sidecar/bodha_writers/bhavat_bhavam_amplifier.py:392. AST census of the writer's citation_human sites (platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py, platform/python-sidecar/bodha_writers/bhavat_bhavam_amplifier.py): 5 composed, 0 constant, 0 forwarded, 2 other. Column bound at platform/python-sidecar/pipeline/orchestrator/writers/bo_laksana.py:3265 (INSERT INTO bodha_msr_signals); served by platform/src/lib/retrieval/registry/layers/L2_bodha/query_signals.ts:143."
    },
    "evidence_kind": "writer",
    "source": {
@@ -14519,7 +14519,7 @@
     "nature": "single_derivation",
     "per_witness_values": false,
     "why": "single_derivation applies to every dasha row EXCEPT the Vimshottari rows of levels 1 to 4 (non-KP), which ARE independently re-derived in the build (compute_independent_vimshottari_tree against the engine's own tree, compared row by row, each row stamped with its own verification_pass_status: ga_dashas_writer.py _apply_vimshottari_independent_verification) and for which single-derivation is NOT claimed; this census does not measure that re-derivation and the rows store only its verdict, never either witness's value; the other systems (yogini, ashtottari, chara_karaka, naisargika, mudda, kalachakra, narayana) and the KP sub-periods are computed once by the writer and verified by integrity checks and internal consistency; they are stored at the single tier, EXCEPT the level-1 mudda rows, which carry classical_match (ga_dashas_writer.py _verify_mudda: a table-relay check of the varsha-1 lord and the 9-year year-lord cycle over the same transcribed tables, NOT a second algorithm), so no second derivation is claimed for them",
-    "evidence": "platform/python-sidecar/ga_writers/ga_dashas_writer.py:3498"
+    "evidence": "platform/python-sidecar/ga_writers/ga_dashas_writer.py:3510"
    },
    "prose_fields": [],
    "terminal_by_construction": null,
@@ -14530,7 +14530,7 @@
    "evidence": {
     "kind": "registry kind data (seed default, T0 data); writer-backed own table(s) chart_dashas; census Idem.pattern PASS: DELETE FROM the asset's own table(s) (delete-then-insert): c",
     "carriage": "served_surface true: read_evidence platform/src/lib/retrieval/registry/layers/L1_ganita/get_dashas.ts:826 reads `chart_dashas` (`FROM chart_dashas d`). Dens.served=PASS.",
-    "prose_fields": "stores dasha periods: lords, signs, nakshatras, closed status words, pointers and the source column citation_human; composes no sentence of its own. Rows are built by the per-system builders of platform/python-sidecar/ga_writers/ga_dashas_writer.py (vimshottari platform/python-sidecar/ga_writers/ga_dashas_writer.py:1421-1473, kp platform/python-sidecar/ga_writers/ga_dashas_writer.py:1678-1767, yogini platform/python-sidecar/ga_writers/ga_dashas_writer.py:1783, ashtottari platform/python-sidecar/ga_writers/ga_dashas_writer.py:1962, chara_karaka platform/python-sidecar/ga_writers/ga_dashas_writer.py:2274, narayana platform/python-sidecar/ga_writers/ga_dashas_writer.py:2536, naisargika platform/python-sidecar/ga_writers/ga_dashas_writer.py:2629, mudda platform/python-sidecar/ga_writers/ga_dashas_writer.py:2981-3086, kalachakra platform/python-sidecar/ga_writers/ga_dashas_writer.py:3141) and bulk-loaded by COPY chart_dashas at platform/python-sidecar/ga_writers/ga_dashas_writer.py:3354 (columns platform/python-sidecar/ga_writers/ga_dashas_writer.py:3276-3309); the post-pass UPDATE at platform/python-sidecar/ga_writers/ga_dashas_writer.py:3949-3981 writes concurrent_system_lords_jsonb; the scope-cap sentinels are written at platform/python-sidecar/ga_writers/ga_dashas_writer.py:3653-3817 (one chart_dashas row, one chart_facts row). citation_ref is a pointer built by 13 fixed f-string templates (platform/python-sidecar/ga_writers/ga_dashas_writer.py:1435 ... platform/python-sidecar/ga_writers/ga_dashas_writer.py:3141) that embed the chart id and closed identifiers; citation_human is the declared source column."
+    "prose_fields": "stores dasha periods: lords, signs, nakshatras, closed status words, pointers and the source column citation_human; composes no sentence of its own. Rows are built by the per-system builders of platform/python-sidecar/ga_writers/ga_dashas_writer.py (vimshottari platform/python-sidecar/ga_writers/ga_dashas_writer.py:1430-1482, kp platform/python-sidecar/ga_writers/ga_dashas_writer.py:1690-1779, yogini platform/python-sidecar/ga_writers/ga_dashas_writer.py:1795, ashtottari platform/python-sidecar/ga_writers/ga_dashas_writer.py:1974, chara_karaka platform/python-sidecar/ga_writers/ga_dashas_writer.py:2286, narayana platform/python-sidecar/ga_writers/ga_dashas_writer.py:2548, naisargika platform/python-sidecar/ga_writers/ga_dashas_writer.py:2641, mudda platform/python-sidecar/ga_writers/ga_dashas_writer.py:2993-3098, kalachakra platform/python-sidecar/ga_writers/ga_dashas_writer.py:3153) and bulk-loaded by COPY chart_dashas at platform/python-sidecar/ga_writers/ga_dashas_writer.py:3366 (columns platform/python-sidecar/ga_writers/ga_dashas_writer.py:3288-3321); the post-pass UPDATE at platform/python-sidecar/ga_writers/ga_dashas_writer.py:3961-3993 writes concurrent_system_lords_jsonb; the scope-cap sentinels are written at platform/python-sidecar/ga_writers/ga_dashas_writer.py:3665-3829 (one chart_dashas row, one chart_facts row). citation_ref is a pointer built by 13 fixed f-string templates (platform/python-sidecar/ga_writers/ga_dashas_writer.py:1444 ... platform/python-sidecar/ga_writers/ga_dashas_writer.py:3153) that embed the chart id and closed identifiers; citation_human is the declared source column."
    },
    "produced_tables": [
     {
@@ -14557,7 +14557,7 @@
     ],
     "citation_state": "sourced",
     "why": "each dasha period row carries citation_human, the classical dasha source with its karaka provenance suffix, so the column is the row source and not narration",
-    "evidence": "platform/python-sidecar/ga_writers/ga_dashas_writer.py:1361"
+    "evidence": "platform/python-sidecar/ga_writers/ga_dashas_writer.py:1365"
    },
    "evidence_kind": "writer",
    "prose_none": {
@@ -14573,7 +14573,7 @@
        "surya_siddhanta_classical",
        "INVARIANT"
       ],
-      "why": "the five canonical ayanamshas (AYANAMSHAS platform/python-sidecar/ga_writers/ga_dashas_writer.py:100) and the INVARIANT key of the scope-cap sentinel row (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3676)"
+      "why": "the five canonical ayanamshas (AYANAMSHAS platform/python-sidecar/ga_writers/ga_dashas_writer.py:100) and the INVARIANT key of the scope-cap sentinel row (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3688)"
      },
      {
       "column": "system_id",
@@ -14589,7 +14589,7 @@
        "vimshottari_kp",
        "scope_cap"
       ],
-      "why": "the eight systems of SYSTEMS (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3647-3674), the KP system id (platform/python-sidecar/ga_writers/ga_dashas_writer.py:133) and the scope-cap sentinel system (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3678)"
+      "why": "the eight systems of SYSTEMS (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3659-3686), the KP system id (platform/python-sidecar/ga_writers/ga_dashas_writer.py:133) and the scope-cap sentinel system (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3690)"
      },
      {
       "column": "lord_graha",
@@ -14625,7 +14625,7 @@
        "Pisces",
        "KP_LEVELS_BEYOND_SUB_SUB"
       ],
-      "why": "the lord of a period: a graha (platform/python-sidecar/ga_writers/ga_dashas_writer.py:117-120, platform/python-sidecar/ga_writers/ga_dashas_writer.py:2782), a yogini name (platform/python-sidecar/ga_writers/ga_dashas_writer.py:157-166), a sign name (platform/python-sidecar/ga_writers/ga_dashas_writer.py:2247-2268, platform/python-sidecar/ga_writers/ga_dashas_writer.py:2513-2534, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3129-3144) or the KP cap marker (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3727)"
+      "why": "the lord of a period: a graha (platform/python-sidecar/ga_writers/ga_dashas_writer.py:117-120, platform/python-sidecar/ga_writers/ga_dashas_writer.py:2794), a yogini name (platform/python-sidecar/ga_writers/ga_dashas_writer.py:157-166), a sign name (platform/python-sidecar/ga_writers/ga_dashas_writer.py:2259-2280, platform/python-sidecar/ga_writers/ga_dashas_writer.py:2525-2546, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3141-3156) or the KP cap marker (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3739)"
      },
      {
       "column": "lord_sign",
@@ -14643,7 +14643,7 @@
        "Aquarius",
        "Pisces"
       ],
-      "why": "the natal sign of the lord copied from L1 (natal.get lord_natal_sign, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1350): one of the twelve adapter sign names, or no value (the column is nullable)"
+      "why": "the natal sign of the lord copied from L1 (natal.get lord_natal_sign, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1354): one of the twelve adapter sign names, or no value (the column is nullable)"
      },
      {
       "column": "karaka_role_at_period",
@@ -14668,7 +14668,7 @@
        "classical_match",
        "scope_cap_sentinel"
       ],
-      "why": "the verification tier: the five values of the table's CHECK (migration 652) and verification_vocab (platform/python-sidecar/ga_writers/ga_dashas_writer.py:77, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1361)"
+      "why": "the verification tier: the five values of the table's CHECK (migration 652) and verification_vocab (platform/python-sidecar/ga_writers/ga_dashas_writer.py:77, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1365)"
      },
      {
       "column": "verification_method",
@@ -14676,14 +14676,14 @@
        "two_pass_classical_reconstruction",
        "scope_cap_sentinel"
       ],
-      "why": "the verification method word of platform/python-sidecar/ga_writers/ga_dashas_writer.py:1359 and the sentinel value of platform/python-sidecar/ga_writers/ga_dashas_writer.py:3696"
+      "why": "the verification method word of platform/python-sidecar/ga_writers/ga_dashas_writer.py:1363 and the sentinel value of platform/python-sidecar/ga_writers/ga_dashas_writer.py:3708"
      },
      {
       "column": "engine_version",
       "values": [
        "pyjhora_adapter/0.1.0"
       ],
-      "why": "one engine-version constant (platform/python-sidecar/ga_writers/ga_dashas_writer.py:1363, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3699)"
+      "why": "one engine-version constant (platform/python-sidecar/ga_writers/ga_dashas_writer.py:1367, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3711)"
      },
      {
       "column": "kp_sublevel",
@@ -14692,7 +14692,7 @@
        "sub_sub",
        "beyond_sub_sub"
       ],
-      "why": "the KP sub-level words (platform/python-sidecar/ga_writers/ga_dashas_writer.py:1689, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1732, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3732), or no value (the column is nullable) for a classical row"
+      "why": "the KP sub-level words (platform/python-sidecar/ga_writers/ga_dashas_writer.py:1701, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1744, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3744), or no value (the column is nullable) for a classical row"
      },
      {
       "column": "kp_sub_lord",
@@ -14707,7 +14707,7 @@
        "Rahu",
        "Ketu"
       ],
-      "why": "the lord at the KP sub level: a Vimshottari graha name (platform/python-sidecar/ga_writers/ga_dashas_writer.py:1690)"
+      "why": "the lord at the KP sub level: a Vimshottari graha name (platform/python-sidecar/ga_writers/ga_dashas_writer.py:1702)"
      },
      {
       "column": "kp_sub_sub_lord",
@@ -14722,7 +14722,7 @@
        "Rahu",
        "Ketu"
       ],
-      "why": "the lord at the KP sub-sub level: a Vimshottari graha name (platform/python-sidecar/ga_writers/ga_dashas_writer.py:1733-1752)"
+      "why": "the lord at the KP sub-sub level: a Vimshottari graha name (platform/python-sidecar/ga_writers/ga_dashas_writer.py:1745-1764)"
      },
      {
       "column": "lord_natal_sign",
@@ -14820,7 +14820,7 @@
        "Aquarius",
        "Pisces"
       ],
-      "why": "the lord_graha of the next sibling period (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3263): a graha, yogini or sign name, or no value (the column is nullable)"
+      "why": "the lord_graha of the next sibling period (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3275): a graha, yogini or sign name, or no value (the column is nullable)"
      },
      {
       "column": "period_deity_or_marker",
@@ -14847,7 +14847,7 @@
        "Kalachakra-Pisces",
        "scope_cap"
       ],
-      "why": "the yogini names (platform/python-sidecar/ga_writers/ga_dashas_writer.py:1814, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1847, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1878, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1908), Kalachakra-<sign> (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3187) and the scope-cap marker (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3710), or no value (the column is nullable)"
+      "why": "the yogini names (platform/python-sidecar/ga_writers/ga_dashas_writer.py:1826, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1859, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1890, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1920), Kalachakra-<sign> (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3199) and the scope-cap marker (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3722), or no value (the column is nullable)"
      },
      {
       "column": "lord_to_parent_relationship",
@@ -14871,7 +14871,7 @@
        "Rahu",
        "Ketu"
       ],
-      "why": "the year lord of a Mudda row: one of the nine grahas of _MUDDA_IDX_TO_LORD (platform/python-sidecar/ga_writers/ga_dashas_writer.py:2782), or no value (the column is nullable)"
+      "why": "the year lord of a Mudda row: one of the nine grahas of _MUDDA_IDX_TO_LORD (platform/python-sidecar/ga_writers/ga_dashas_writer.py:2794), or no value (the column is nullable)"
      },
      {
       "column": "karakas_active_during_period",
@@ -14976,7 +14976,7 @@
        "Aquarius",
        "Pisces"
       ],
-      "why": "a document {other_system: lord_graha} written by the post-pass UPDATE (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3936-3980): every string leaf is the lord_graha of another L1 system row, a graha, yogini or sign name; the keys are system ids and are not string leaves"
+      "why": "a document {other_system: lord_graha} written by the post-pass UPDATE (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3948-3992): every string leaf is the lord_graha of another L1 system row, a graha, yogini or sign name; the keys are system ids and are not string leaves"
      },
      {
       "table": "chart_facts",
@@ -14984,7 +14984,7 @@
       "values": [
        "INVARIANT"
       ],
-      "why": "the scope-cap fact is stored under the INVARIANT key (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3760)"
+      "why": "the scope-cap fact is stored under the INVARIANT key (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3772)"
      },
      {
       "table": "chart_facts",
@@ -14992,7 +14992,7 @@
       "values": [
        "dasha_scope_cap"
       ],
-      "why": "the fact category literal of the sentinel INSERT (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3764)"
+      "why": "the fact category literal of the sentinel INSERT (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3776)"
      },
      {
       "table": "chart_facts",
@@ -15000,7 +15000,7 @@
       "values": [
        "PRANA_DASHA"
       ],
-      "why": "the fact subject literal of the sentinel INSERT (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3764)"
+      "why": "the fact subject literal of the sentinel INSERT (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3776)"
      },
      {
       "table": "chart_facts",
@@ -15008,7 +15008,7 @@
       "values": [
        "level_5_not_computed"
       ],
-      "why": "the fact key literal of the sentinel INSERT (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3764)"
+      "why": "the fact key literal of the sentinel INSERT (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3776)"
      },
      {
       "table": "chart_facts",
@@ -15017,7 +15017,7 @@
        "method_inapplicable",
        "Prana Dasha is beyond the admitted L1 hierarchy"
       ],
-      "why": "the string leaves of the sentinel payload json.dumps({state, requested_level, supported_max_level, reason}) (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3774-3803): two fixed strings; the other leaves are numbers"
+      "why": "the string leaves of the sentinel payload json.dumps({state, requested_level, supported_max_level, reason}) (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3786-3815): two fixed strings; the other leaves are numbers"
      },
      {
       "table": "chart_facts",
@@ -15025,7 +15025,7 @@
       "values": [
        "scope_declaration"
       ],
-      "why": "the unit literal of the sentinel INSERT (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3765)"
+      "why": "the unit literal of the sentinel INSERT (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3777)"
      },
      {
       "table": "chart_facts",
@@ -15033,7 +15033,7 @@
       "values": [
        "L1_GANITA_SCOPE_CAP"
       ],
-      "why": "the fixed pointer of the sentinel INSERT (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3765)"
+      "why": "the fixed pointer of the sentinel INSERT (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3777)"
      },
      {
       "table": "chart_facts",
@@ -15041,7 +15041,7 @@
       "values": [
        "Prana Dasha fifth-level sub-period is explicitly not computed; the admitted L1 interval hierarchy ends at level 4."
       ],
-      "why": "the one fixed sentence the sentinel INSERT binds (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3780-3805): a constant of the scope declaration, not narration of a computed value"
+      "why": "the one fixed sentence the sentinel INSERT binds (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3792-3817): a constant of the scope declaration, not narration of a computed value"
      },
      {
       "table": "chart_facts",
@@ -15049,7 +15049,7 @@
       "values": [
        "ga_dashas.scope_cap/v1"
       ],
-      "why": "the fixed calculation id of the sentinel INSERT (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3766)"
+      "why": "the fixed calculation id of the sentinel INSERT (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3778)"
      },
      {
       "table": "chart_facts",
@@ -15057,7 +15057,7 @@
       "values": [
        "scope_cap_sentinel"
       ],
-      "why": "the sentinel tier (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3782)"
+      "why": "the sentinel tier (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3794)"
      },
      {
       "table": "chart_facts",
@@ -15065,15 +15065,15 @@
       "values": [
        "pyjhora_adapter/0.1.0"
       ],
-      "why": "the engine-version literal of the sentinel INSERT (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3767)"
+      "why": "the engine-version literal of the sentinel INSERT (platform/python-sidecar/ga_writers/ga_dashas_writer.py:3779)"
      }
     ],
     "identifier_columns": [
      {
       "table": "chart_facts",
       "column": "fact_id",
-      "why": "the primary key of chart_facts (a stable uuid string, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3738-3764) of the scope-cap fact",
-      "evidence": "platform/python-sidecar/ga_writers/ga_dashas_writer.py:3759"
+      "why": "the primary key of chart_facts (a stable uuid string, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3750-3776) of the scope-cap fact",
+      "evidence": "platform/python-sidecar/ga_writers/ga_dashas_writer.py:3771"
      }
     ],
     "templated_columns": [
@@ -15270,8 +15270,8 @@
         "max": 4
        }
       },
-      "why": "the derivation pointer of a dasha period: 13 fixed f-string templates, each embedding the chart id, the closed level, the lord chain and the ayanamsha, plus the fixed scope-cap pointer; the sites are platform/python-sidecar/ga_writers/ga_dashas_writer.py:1435, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1678, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1722, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1783, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1962, platform/python-sidecar/ga_writers/ga_dashas_writer.py:2274, platform/python-sidecar/ga_writers/ga_dashas_writer.py:2536, platform/python-sidecar/ga_writers/ga_dashas_writer.py:2629, platform/python-sidecar/ga_writers/ga_dashas_writer.py:2981, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3008, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3040, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3069, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3141, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3697",
-      "evidence": "platform/python-sidecar/ga_writers/ga_dashas_writer.py:1435"
+      "why": "the derivation pointer of a dasha period: 13 fixed f-string templates, each embedding the chart id, the closed level, the lord chain and the ayanamsha, plus the fixed scope-cap pointer; the sites are platform/python-sidecar/ga_writers/ga_dashas_writer.py:1444, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1690, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1734, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1795, platform/python-sidecar/ga_writers/ga_dashas_writer.py:1974, platform/python-sidecar/ga_writers/ga_dashas_writer.py:2286, platform/python-sidecar/ga_writers/ga_dashas_writer.py:2548, platform/python-sidecar/ga_writers/ga_dashas_writer.py:2641, platform/python-sidecar/ga_writers/ga_dashas_writer.py:2993, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3020, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3052, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3081, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3153, platform/python-sidecar/ga_writers/ga_dashas_writer.py:3709",
+      "evidence": "platform/python-sidecar/ga_writers/ga_dashas_writer.py:1444"
      }
     ],
     "column_scope": "written"
@@ -15289,7 +15289,7 @@
      "table": "chart_dashas",
      "column": "citation_ref",
      "why": "chart_dashas.citation_ref is declared templated text: the graha, sign and nakshatra terms found as examples inside its text are parts of longer text, not a spelling census target (json-key hits are never covered)",
-     "evidence": "platform/python-sidecar/ga_writers/ga_dashas_writer.py:1435"
+     "evidence": "platform/python-sidecar/ga_writers/ga_dashas_writer.py:1444"
     }
    ]
   },
